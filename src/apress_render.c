@@ -217,7 +217,7 @@ APRESS_COLD int apress_build_pdf(apress_doc *d, uint8_t **out, size_t *size) {
     o.title = d->src.meta.title;
     o.author = d->src.meta.author;
     o.subject = d->src.meta.subtitle;
-    snprintf(creator, sizeof creator, "acuens-press %s", APRESS_VERSION);
+    snprintf(creator, sizeof creator, "%s", APRESS_PDF_CREATOR); /* 1.1: the layout's version, its PDFs 1.0.0's to the byte */
     o.creator = creator;
     o.lang = d->lang && d->lang[0] == 'z' ? "zh-CN" : "en";
     pdf = apress_pdf_create(&o);
@@ -1606,8 +1606,10 @@ APRESS_COLD int apress_render_rgba(apress_doc *d, int page, float scale, uint8_t
     int w, h, i, rc;
     if (out) *out = NULL;
     if (!d || !out || page < 0 || page >= d->npages || !(scale > 0.05f && scale <= 16)) return -1;
-    w = (int)(d->pw * scale + 0.5f);
-    h = (int)(d->ph * scale + 0.5f);
+    w = (int)(d->pw * scale); /* every pixel inside the page: a full-bleed ground to the last column and row (no white fringe) */
+    h = (int)(d->ph * scale);
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
     if (w < 1 || h < 1 || (size_t)w * (size_t)h > ((size_t)80 << 20)) return -1;
     memset(&r, 0, sizeof r);
     r.w = w;
@@ -1755,6 +1757,9 @@ APRESS_COLD int apress_selftest(char *report, size_t cap) {
                     if (!memcmp(pdf + k, "startxref", 9)) sx = (const char *)pdf + k;
                 st_check(&T, sx && !memcmp(pdf + atol(sx + 10), "xref", 4), "FAIL startxref");
             }
+            free(pdf);
+            pdf = NULL; /* 1.1: the same book as EPUB 3.3, every entry inflated again, its CRC-32 and its XML well-formed */
+            st_check(&T, !apress_build_epub(d, NULL, &pdf, &np) && apress_epub_check(pdf, np, tmp, sizeof tmp) >= 7 && d->epub.chapters == 1, "FAIL EPUB");
             free(pdf);
             st_check(&T, !apress_render_rgba(d, apress_page_count(d) - 1, 0.5f, &px, &w, &h) && w > 100, "FAIL raster");
             for (i = 0; px && i < w * h; i++) ink += px[i * 4] < 120;

@@ -631,7 +631,7 @@ static void test_layout(void) {
         int w, h;
         CHECK(!apress_build_pdf(d, &a, &na) && !apress_build_pdf(d, &b, &nb) && na == nb && !memcmp(a, b, na), "the same PDF twice");
         CHECK(a && xref_ok(a, na), "the book's xref");
-        CHECK(!apress_render_rgba(d, 1, 0.5f, &px, &w, &h) && w == (int)(d->pw * 0.5f + 0.5f), "a page drawn");
+        CHECK(!apress_render_rgba(d, 1, 0.5f, &px, &w, &h) && w == (int)(d->pw * 0.5f), "a page drawn");
         free(a);
         free(b);
         free(px);
@@ -1323,6 +1323,9 @@ static void test_defects(void) {
 
 /* S5 #15 - #18: a page per section, each with an anchored heading, a card frame, links and a footnote; parsed,
  * laid out and written as PDF: every stage linear */
+static double g_epub_t;     /* 1.1: the last scale book's EPUB, seconds */
+static const char *g_scale_epub;
+
 static double scale_book(int sections, const char *pdf_path, int *pages, int *frames, int *anchors, int *warnings) {
     size_t cap = (size_t)sections * 220 + 200;
     char *md = (char *)malloc(cap), err[200];
@@ -1347,6 +1350,20 @@ static double scale_book(int sections, const char *pdf_path, int *pages, int *fr
         *warnings = apress_warning_count(d);
         CHECK(xref_ok(pdf, np), "scale: %d sections: the xref", sections);
         if (pdf_path && apress_os_write(pdf_path, pdf, np)) CHECK(0, "scale: cannot write %s", pdf_path);
+        free(pdf);
+        pdf = NULL;
+        { /* 1.1: its EPUB (the reader's fonts, no cover) */
+            apress_epub_opts eo;
+            char why[200];
+            double t1 = apress_os_now();
+            memset(&eo, 0, sizeof eo);
+            eo.no_cover = 1;
+            CHECK(!apress_build_epub(d, &eo, &pdf, &np), "scale: %d sections: the EPUB", sections);
+            g_epub_t = apress_os_now() - t1;
+            CHECK(apress_epub_check(pdf, np, why, sizeof why) > 6 && d->epub.chapters == sections, "scale: %d sections: its container, a chapter each (%d, %s)",
+                  sections, d->epub.chapters, why);
+            if (pdf_path && g_scale_epub && apress_os_write(g_scale_epub, pdf, np)) CHECK(0, "scale: cannot write %s", g_scale_epub);
+        }
     }
     free(pdf);
     apress_close(d);
@@ -1358,15 +1375,23 @@ static double scale_book(int sections, const char *pdf_path, int *pages, int *fr
  * take about four times as long as the first (R2: twenty times, its quadratic stages showing) */
 static void scale(const char *pdf_path, int sections) {
     int pages = 0, frames = 0, anchors = 0, warnings = 0, p4 = 0, i;
-    double one = scale_book(sections, pdf_path, &pages, &frames, &anchors, &warnings), small = 1e9, big = 1e9;
+    double one = scale_book(sections, pdf_path, &pages, &frames, &anchors, &warnings), small = 1e9, big = 1e9, e1 = g_epub_t, es = 1e9, eb = 1e9;
     CHECK(pages >= sections && frames >= sections && anchors >= sections && warnings == 0,
           "scale: %d pages, %d card frames, %d anchors, %d messages", pages, frames, anchors, warnings);
     for (i = 0; i < 2; i++) { /* the best of two: the clock's noise out */
         double t = scale_book(sections * 4, NULL, &p4, &frames, &anchors, &warnings);
         if (t >= 0 && t < small) small = t;
+        if (g_epub_t < es) es = g_epub_t;
         t = scale_book(sections * 16, NULL, &pages, &frames, &anchors, &warnings);
         if (t >= 0 && t < big) big = t;
+        if (g_epub_t < eb) eb = g_epub_t;
     }
+    CHECK(eb <= es * 8 + 0.1, "scale: the EPUB linear: four times the book in %.0f ms against %.0f ms (quadratic: sixteen times)", eb * 1000, es * 1000);
+#if !defined(__SANITIZE_ADDRESS__) && !defined(APRESS_SANITIZED)
+    CHECK(sections != 1000 || e1 <= 0.3, "scale: the EPUB of 1000 sections within 300 ms (%.0f ms)", e1 * 1000);
+#endif
+    printf("epub scale: %d sections -> EPUB 3.3 in %.0f ms; four and sixteen times as many in %.0f and %.0f ms: ratio %.2f (linear 4)\n", sections,
+           e1 * 1000, es * 1000, eb * 1000, es > 0 ? eb / es : 0);
     CHECK(big <= small * 8 + 0.25, "scale: linear: four times the book in %.0f ms against %.0f ms (quadratic: sixteen times)", big * 1000,
           small * 1000);
     printf("r3 scale: %d sections (card, anchor, links, footnote each) -> PDF in %.0f ms%s%s; %d pages in %.0f ms, %d pages in %.0f ms: "
@@ -1924,6 +1949,7 @@ static void test_r4_details(void) {
 #include "test_r5.h"
 #include "test_r6.h"
 #include "test_r7.h"
+#include "test_epub.h"
 
 /* ---------------------------------------------------------------- fuzzing */
 
@@ -1954,7 +1980,7 @@ static const char *const TOKENS[] = {"$", "$$", "\\frac{", "{", "}", "\\\\", "&"
                                      "{#ch1}", "{#abc}", "::: a href=#", "::: div href=\"", "::: section #front .", "](#ch1){.pill #x}", "](#x){"};
 
 static void fuzz(int iterations) {
-    int it, crashes_avoided = 0;
+    int it, crashes_avoided = 0, epubs = 0;
     char err[200];
     size_t cap = 1 << 16;
     char *buf = (char *)malloc(cap);
@@ -2007,9 +2033,18 @@ static void fuzz(int iterations) {
             uint8_t *pdf = NULL, *px = NULL;
             size_t np;
             int w, h;
+            apress_epub_opts eo;
+            char why[300];
             if (!apress_build_pdf(d, &pdf, &np)) CHECK(np > 100 && !memcmp(pdf, "%PDF", 4), "fuzz %d: a PDF", it);
             if (it % 25 == 0 && apress_page_count(d) > 0) apress_render_rgba(d, it % apress_page_count(d), 0.2f, &px, &w, &h);
             free(pdf);
+            pdf = NULL; /* 1.1: its EPUB, the container and every XML entry checked */
+            memset(&eo, 0, sizeof eo);
+            eo.no_cover = it % 50 != 0, eo.embed_fonts = it % 10 == 0;
+            CHECK(!apress_build_epub(d, &eo, &pdf, &np) && apress_epub_check(pdf, np, why, sizeof why) > 6, "fuzz %d: an EPUB (%s)", it, why);
+            if (why[0] && getenv("EPUBDBG")) apress_os_write("build/fuzz-fail.md", buf, n), apress_os_write("build/fuzz-fail.epub", pdf, np);
+            free(pdf);
+            epubs++;
             free(px);
             apress_close(d);
         } else
@@ -2018,8 +2053,8 @@ static void fuzz(int iterations) {
     }
     free(buf);
     printf("fuzz: %d mutated books (bytes flipped, cut, deleted, duplicated, tokens injected) laid out, written as PDF and "
-           "drawn: no crash (%d refused cleanly), %.0f ms\n",
-           iterations, crashes_avoided, (apress_os_now() - t0) * 1000.0);
+           "drawn, %d as EPUB 3.3 (its container and XML checked): no crash (%d refused cleanly), %.0f ms\n",
+           iterations, epubs, crashes_avoided, (apress_os_now() - t0) * 1000.0);
 }
 
 /* ---------------------------------------------------------------- a hundred pages */
@@ -2060,9 +2095,10 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[i], "--fuzz") && i + 1 < argc) iterations = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--seed") && i + 1 < argc) rng = (uint32_t)strtoul(argv[++i], NULL, 10) | 1u;
         else if (!strcmp(argv[i], "--scale-pdf") && i + 1 < argc) scale_pdf = argv[++i];
+        else if (!strcmp(argv[i], "--scale-epub") && i + 1 < argc) g_scale_epub = argv[++i];
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc) sections = atoi(argv[++i]);
         else {
-            fprintf(stderr, "usage: test_press [--fuzz N] [--seed S] [--scale SECTIONS] [--scale-pdf FILE]\n");
+            fprintf(stderr, "usage: test_press [--fuzz N] [--seed S] [--scale SECTIONS] [--scale-pdf FILE] [--scale-epub FILE]\n");
             return 2;
         }
     }
@@ -2105,6 +2141,11 @@ int main(int argc, char **argv) {
     test_r7_columns();
     test_r7_links();
     test_r7_more();
+    test_epub_ocf();
+    test_epub_chapters();
+    test_epub_content();
+    test_epub_cover_fonts();
+    test_epub_privacy();
     fuzz(iterations);
     fuzz_css(iterations >= 2000 ? iterations / 2 : iterations); /* 3000 of the sheets when the books are 6000 */
     fuzz_colr(iterations / 10 + 20);

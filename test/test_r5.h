@@ -1201,6 +1201,15 @@ static void fuzz_css(int iterations) {
             size_t np;
             if (!apress_build_pdf(d, &pdf, &np)) CHECK(np > 100 && !memcmp(pdf, "%PDF", 4), "fuzz css %d: a PDF", it);
             free(pdf);
+            pdf = NULL;
+            { /* 1.1: its EPUB: author.css made from the mutated sheet, the container and XML checked */
+                apress_epub_opts eo;
+                char why[300];
+                memset(&eo, 0, sizeof eo);
+                eo.no_cover = it % 40 != 0, eo.embed_fonts = it % 7 == 0;
+                CHECK(!apress_build_epub(d, &eo, &pdf, &np) && apress_epub_check(pdf, np, why, sizeof why) > 6, "fuzz css %d: an EPUB (%s)", it, why);
+                free(pdf);
+            }
             if (it % 4 == 0) {
                 uint8_t *px = NULL;
                 int w, h;

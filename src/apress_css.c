@@ -65,6 +65,12 @@ typedef struct css_face {
     uint8_t italic, opened;    /* R7: font-style: italic or oblique; opened (its slot known: the body's 0 too) */
 } css_face;
 
+typedef struct css_sheet { /* 1.1: a sheet the book read (its text without comments, its folder), for the EPUB */
+    struct css_sheet *next;
+    const char *text, *dir;
+    int len;
+} css_sheet;
+
 typedef struct apress_cssdb {
     css_rule *rules;
     int nrules, crules;
@@ -76,6 +82,7 @@ typedef struct apress_cssdb {
     const char *dir;           /* the folder of the sheet being read */
     int line, ua, authored;    /* ua: the user agent's sheet is being read; authored: rules of the book's sheets */
     const char *cur;           /* R6: the folder of the declaration being applied */
+    css_sheet *sheets, **tail; /* 1.1: the book's sheets, in order */
 } apress_cssdb;
 
 /* the user agent's sheet: HTML's own looks, below every author rule (a book with style sheets comes out as a browser
@@ -544,6 +551,15 @@ APRESS_COLD static void read_sheet(apress_doc *d, const char *s, size_t n, const
     t[k] = 0;
     d->css->dir = dir;
     d->css->line = line;
+    if (!d->css->ua) { /* 1.1: kept for the EPUB's author.css */
+        css_sheet *sh = (css_sheet *)apress_alloc(&d->A, sizeof *sh);
+        if (sh) {
+            sh->text = t, sh->len = (int)k, sh->dir = dir;
+            if (!d->css->tail) d->css->tail = &d->css->sheets;
+            *d->css->tail = sh;
+            d->css->tail = &sh->next;
+        }
+    }
     parse_rules(d, t, t + k, 1);
 }
 
@@ -605,6 +621,22 @@ APRESS_COLD int apress_css_load(apress_doc *d) {
         apress_css_free(d);
         return -1;
     }
+    return 0;
+}
+
+APRESS_COLD int apress_css_sheet(const apress_doc *d, int i, const char **text, int *len, const char **dir) {
+    const css_sheet *s = d->css ? d->css->sheets : NULL;
+    while (s && i-- > 0) s = s->next;
+    if (!s) return -1;
+    *text = s->text, *len = s->len, *dir = s->dir;
+    return 0;
+}
+
+APRESS_COLD int apress_css_face_at(const apress_doc *d, int i, const char **family, int *fl, int *slot, int *wmin, int *wmax, int *italic) {
+    const css_face *f;
+    if (!d->css || i < 0 || i >= d->css->nfaces) return -1;
+    f = &d->css->faces[i];
+    *family = f->family, *fl = f->fl, *slot = f->opened ? f->slot : -1, *wmin = f->wmin, *wmax = f->wmax, *italic = f->italic;
     return 0;
 }
 

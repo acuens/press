@@ -1,12 +1,13 @@
 /*
  * apress_cli.c - acuens-press, the headless publishing command (no GUI library at all).
  *
- *   acuens-press build <input.md> -o <out.pdf> [--theme paper|print|dark] [--page A4|A5|Letter|16:9]
- *                [--font FILE] [--mono FILE] [--deterministic] [--json]
+ *   acuens-press build <input.md> -o <out.pdf|out.epub> [--format pdf|epub] [--theme paper|print|dark]
+ *                [--page A4|A5|Letter|16:9] [--font FILE] [--mono FILE] [--deterministic] [--json]
+ *                [--embed-fonts] [--no-cover] [--identifier STR] [--publisher STR]   (EPUB 3.3, 1.1)
  *   acuens-press render <input.md> -o <dir> [--dpi 150] [--pages 1-5] [--theme ...] [--page ...]
  *                [--font FILE] [--mono FILE]
  *   acuens-press inspect <input.md> [--json] [--theme ...] [--page ...] [--font FILE] [--mono FILE]
- *   acuens-press --selftest | --bench [--pages N] [--json] | --version | --help
+ *   acuens-press --selftest | --bench [--pages N] [--json] [--gate-ms N] [--gate-mib N] [--gate-epub-ms N] | --version | --help
  *
  * Exit codes: 0 success; 1 input / output, font or layout failure; 2 a bad command line (every
  * command refuses options it does not know). JSON (build and inspect): RFC 8259, schema
@@ -141,22 +142,27 @@ typedef struct args {
     const char *input, *out, *theme, *page, *font, *mono, *pages, *emoji;
     const char *styles[16];
     int cmd, json, det, dpi, bench_pages, gate_ms, gate_mib, nstyles, nosys;
+    /* 1.1: EPUB */
+    int format, embed, nocover, gate_epub_ms, epub_only; /* format: -1 by the output's name, 0 PDF, 1 EPUB */
+    const char *identifier, *publisher;
 } args;
 
 /* the commands (the first four take options), the options, and those each command takes: one bit
  * per option, in the order of OPTS */
 enum { C_BUILD, C_RENDER, C_INSPECT, C_BENCH, C_VERSION, C_HELP, C_H, C_SELFTEST };
 static const char CMDS[] = " build render inspect --bench --version --help -h --selftest ";
-static const char OPTS[] =
-    " -o --output --theme --page --font --mono --json --deterministic --dpi --pages --gate-ms --gate-mib --emoji-font --style --no-system-fonts ";
-static const unsigned short TAKES[4] = {0x70FF, 0x733F, 0x707C, 0x0E40};
+static const char OPTS[] = " -o --output --theme --page --font --mono --json --deterministic --dpi --pages --gate-ms --gate-mib --emoji-font --style "
+                           "--no-system-fonts --format --embed-fonts --no-cover --identifier --publisher --gate-epub-ms ";
+static const unsigned long TAKES[4] = {0xFF0FFul, 0x733Ful, 0x707Cul, 0x100E40ul};
 
 APRESS_COLD static int usage(FILE *f, int rc) {
-    say(f, "acuens-press %s - Markdown+ books to true vector PDF 1.7, pure C99\n\n"
+    say(f, "acuens-press %s - Markdown+ books to true vector PDF 1.7 and EPUB 3.3, pure C99\n\n"
            "usage:\n"
            "  acuens-press build <input.md> -o <out.pdf> [--theme paper|print|dark] [--page A4|A5|Letter|16:9]\n"
            "               [--font FILE] [--mono FILE] [--emoji-font FILE] [--style FILE.css]... [--no-system-fonts]\n"
            "               [--deterministic] [--json]\n"
+           "  acuens-press build <input.md> -o <out.epub> [--format pdf|epub] [--embed-fonts] [--no-cover] [--identifier S]\n"
+           "               [--publisher S] and the PDF build's options: the book as EPUB 3.3\n"
            "  acuens-press render <input.md> -o <dir> [--dpi 150] [--pages 1-5] [--theme T] [--page P] [--font FILE] [--mono FILE]\n"
            "               [--emoji-font FILE] [--style FILE.css]... [--no-system-fonts]\n"
            "  acuens-press inspect <input.md> [--json] [--theme T] [--page P] [--font FILE] [--mono FILE] [--emoji-font FILE]\n"
@@ -182,6 +188,8 @@ APRESS_COLD static int parse_args(int argc, char **argv, args *a) {
     a->bench_pages = 100;
     a->gate_ms = 70;
     a->gate_mib = 16;
+    a->gate_epub_ms = 25;
+    a->format = -1;
     if (argc < 2) return bad_args("no command", NULL);
     a->cmd = apress_word_index(CMDS, argv[1], (int)strlen(argv[1]), 0);
     if (a->cmd < 0) return bad_args(argv[1][0] == '-' ? "unknown option" : "unknown command", argv[1]);
@@ -190,13 +198,13 @@ APRESS_COLD static int parse_args(int argc, char **argv, args *a) {
         const char *s = argv[i], *v = NULL;
         int o = apress_word_index(OPTS, s, (int)strlen(s), 0), g;
         char *e;
-        if (o < 0 || !(TAKES[a->cmd] >> o & 1)) {
+        if (o < 0 || !(TAKES[a->cmd] >> o & 1ul)) {
             if (s[0] == '-' && s[1]) return bad_args("unknown option", s);
             if (a->cmd == C_BENCH || a->input) return bad_args("unexpected argument", s);
             a->input = s;
             continue;
         }
-        if (o != 6 && o != 7 && o != 14) { /* all but --json, --deterministic and --no-system-fonts take a value */
+        if (o != 6 && o != 7 && o != 14 && o != 16 && o != 17) { /* all but --json, --deterministic, --no-system-fonts, --embed-fonts, --no-cover */
             if (i + 1 >= argc) return bad_args("a value is missing after", s);
             v = argv[++i];
         }
@@ -217,6 +225,13 @@ APRESS_COLD static int parse_args(int argc, char **argv, args *a) {
             a->styles[a->nstyles++] = v;
             break;
         case 14: a->nosys = 1; break;
+        case 15:
+            if ((a->format = apress_word_index(" pdf epub ", v, (int)strlen(v), 1)) < 0) return bad_args("--format is pdf or epub", v);
+            break;
+        case 16: a->embed = 1, a->epub_only = 1; break;
+        case 17: a->nocover = 1, a->epub_only = 1; break;
+        case 18: a->identifier = v, a->epub_only = 1; break;
+        case 19: a->publisher = v, a->epub_only = 1; break;
         case 8:
             g = (int)strtol(v, &e, 10);
             if (*e || g < 18 || g > 600) return bad_args("--dpi wants 18 - 600", v);
@@ -230,16 +245,22 @@ APRESS_COLD static int parse_args(int argc, char **argv, args *a) {
             a->bench_pages = atoi(v);
             if (a->bench_pages < 1 || a->bench_pages > 2000) return bad_args("--pages wants 1 - 2000", v);
             break;
-        default: /* --gate-ms, --gate-mib */
+        default: /* --gate-ms, --gate-mib, --gate-epub-ms */
             g = atoi(v);
             if (g < 1 || g > 100000) return bad_args("a gate wants 1 - 100000", v);
             if (o == 10) a->gate_ms = g;
-            else a->gate_mib = g;
+            else if (o == 11) a->gate_mib = g;
+            else a->gate_epub_ms = g;
         }
     }
     if (a->cmd == C_BENCH) return 0;
     if (!a->input) return bad_args("no input file", NULL);
     if (a->cmd != C_INSPECT && !a->out) return bad_args("no output (-o)", NULL);
+    if (a->cmd == C_BUILD && a->format < 0) { /* the output's name: .epub (any case) an EPUB, else a PDF */
+        size_t n = strlen(a->out);
+        a->format = n >= 5 && a->out[n - 5] == '.' && apress_word_index(" epub ", a->out + n - 4, 4, 1) == 0;
+    }
+    if (a->cmd == C_BUILD && !a->format && a->epub_only) return bad_args("--embed-fonts, --no-cover, --identifier and --publisher are for EPUB output", NULL);
     return 0;
 }
 
@@ -267,28 +288,33 @@ APRESS_COLD static apress_doc *open_input(const args *a) {
     return d;
 }
 
-APRESS_COLD static void json_common(jbuf *j, apress_doc *d, const char *cmd) {
+/* format: NULL (inspect), "pdf" or "epub" (its fonts: the subsets embedded, none unless --embed-fonts) */
+APRESS_COLD static void json_common(jbuf *j, apress_doc *d, const char *cmd, const char *format) {
     apress_stats st;
-    int i;
+    int i, epub = format && format[0] == 'e', nf = epub ? d->epub.nfonts : apress_font_count(d);
     apress_get_stats(d, &st);
-    jf(j, "{\n  \"schema\": \"%s\",\n  \"version\": \"%s\",\n  \"command\": \"%s\",\n  \"title\": ", APRESS_SCHEMA, APRESS_VERSION, cmd);
+    jf(j, "{\n  \"schema\": \"%s\",\n  \"version\": \"%s\",\n  \"command\": \"%s\",\n", APRESS_SCHEMA, APRESS_VERSION, cmd);
+    if (format) jf(j, "  \"format\": \"%s\",\n", format);
+    jputs(j, "  \"title\": ");
     jstr(j, st.title);
     jf(j, ",\n  \"theme\": \"%s\",\n  \"pages\": %d,\n  \"page_size\": [", st.theme, st.pages);
     jnum(j, st.page_w);
     jputs(j, ", ");
     jnum(j, st.page_h);
-    jf(j, "],\n  \"blocks\": %d,\n  \"fonts\": [", st.blocks);
-    for (i = 0; i < apress_font_count(d); i++) {
-        const apress_font_info *f = apress_font_get(d, i);
+    jf(j, "],\n  \"blocks\": %d,\n", st.blocks);
+    if (epub) jf(j, "  \"chapters\": %d,\n  \"images\": %d,\n  \"svgs\": %d,\n", d->epub.chapters, d->epub.images, d->epub.svgs);
+    jputs(j, "  \"fonts\": [");
+    for (i = 0; i < nf; i++) {
+        const apress_font_info *f = epub ? &d->epub.fonts[i] : apress_font_get(d, i);
         jputs(j, &",\n    {"[!i]); /* the comma from the second on */
         jf(j, "\"role\": \"%s\", \"family\": ", f->role ? f->role : "");
         jstr(j, f->family);
-        jputs(j, ", \"path\": ");
-        jstr(j, f->path);
+        if (epub) jf(j, ", \"file\": \"fonts/f%d.ttf\"", i);
+        else jputs(j, ", \"path\": "), jstr(j, f->path);
         jf(j, ", \"original_bytes\": %lu, \"subset_bytes\": %lu, \"embedded_bytes\": %lu, \"glyphs\": %d}", (unsigned long)f->file_bytes,
            (unsigned long)f->subset_bytes, (unsigned long)f->embedded_bytes, f->glyphs);
     }
-    jputs(j, &"\n  ],\n  \"toc\": ["[3 * !i]); /* an empty array closes on its own line */
+    jputs(j, &"\n  ],\n  \"toc\": ["[3 * !nf]); /* an empty array closes on its own line */
     for (i = 0; i < apress_toc_count(d); i++) {
         const apress_toc_entry *e = apress_toc_get(d, i);
         jputs(j, &",\n    {"[!i]);
@@ -321,11 +347,15 @@ APRESS_COLD static int cmd_build(const args *a) {
     apress_doc *d = open_input(a);
     uint8_t *pdf = NULL;
     size_t n = 0;
-    int i;
+    int i, rc;
+    apress_epub_opts eo;
     if (!d) return 1;
+    memset(&eo, 0, sizeof eo);
+    eo.embed_fonts = a->embed, eo.no_cover = a->nocover, eo.identifier = a->identifier, eo.publisher = a->publisher;
     t1 = apress_os_now();
-    if (apress_build_pdf(d, &pdf, &n)) {
-        say(stderr, "acuens-press: the PDF could not be made\n");
+    rc = a->format == 1 ? apress_build_epub(d, &eo, &pdf, &n) : apress_build_pdf(d, &pdf, &n);
+    if (rc) {
+        say(stderr, "acuens-press: the %s could not be made\n", a->format == 1 ? "EPUB" : "PDF");
         print_warnings(d);
         apress_close(d);
         return 1;
@@ -341,8 +371,8 @@ APRESS_COLD static int cmd_build(const args *a) {
     if (a->json) {
         jbuf j;
         memset(&j, 0, sizeof j);
-        json_common(&j, d, "build");
-        jputs(&j, ",\n  \"pdf_ms\": ");
+        json_common(&j, d, "build", a->format == 1 ? "epub" : "pdf");
+        jputs(&j, a->format == 1 ? ",\n  \"epub_ms\": " : ",\n  \"pdf_ms\": ");
         jnum(&j, (t2 - t1) * 1000.0);
         jputs(&j, ",\n  \"build_ms\": ");
         jnum(&j, (t2 - t0) * 1000.0);
@@ -356,10 +386,14 @@ APRESS_COLD static int cmd_build(const args *a) {
     } else {
         apress_stats st;
         apress_get_stats(d, &st);
-        say(stdout, "acuens-press: %s -> %s  %d pages, %lu bytes, %.0f ms\n", a->input, a->out, st.pages, (unsigned long)n,
-            (t2 - t0) * 1000.0);
-        for (i = 0; i < apress_font_count(d); i++) {
-            const apress_font_info *f = apress_font_get(d, i);
+        if (a->format == 1)
+            say(stdout, "acuens-press: %s -> %s  EPUB 3.3: %d chapters, %d pictures, %d drawings, %lu bytes, %.0f ms\n", a->input, a->out,
+                d->epub.chapters, d->epub.images, d->epub.svgs, (unsigned long)n, (t2 - t0) * 1000.0);
+        else
+            say(stdout, "acuens-press: %s -> %s  %d pages, %lu bytes, %.0f ms\n", a->input, a->out, st.pages, (unsigned long)n,
+                (t2 - t0) * 1000.0);
+        for (i = 0; i < (a->format == 1 ? d->epub.nfonts : apress_font_count(d)); i++) {
+            const apress_font_info *f = a->format == 1 ? &d->epub.fonts[i] : apress_font_get(d, i);
             if (f->glyphs)
                 say(stdout, "  %-8s %s: %lu B file -> %lu B subset, %lu B embedded (%d glyphs)\n", f->role, f->family,
                     (unsigned long)f->file_bytes, (unsigned long)f->subset_bytes, (unsigned long)f->embedded_bytes, f->glyphs);
@@ -450,7 +484,7 @@ APRESS_COLD static int cmd_inspect(const args *a) {
     if (a->json) {
         jbuf j;
         memset(&j, 0, sizeof j);
-        json_common(&j, d, "inspect");
+        json_common(&j, d, "inspect", NULL);
         jputs(&j, ",\n  \"input\": ");
         jstr(&j, a->input);
         jputs(&j, "\n}\n");
@@ -515,15 +549,26 @@ APRESS_COLD static int gen_book(jbuf *j, int sections, uint32_t seed) {
     return j->p ? 0 : -1;
 }
 
+/* five times in order (the median third) */
+APRESS_COLD static void sort5(double *t) {
+    int x, y;
+    for (x = 1; x < 5; x++)
+        for (y = x; y > 0 && t[y - 1] > t[y]; y--) {
+            double z = t[y];
+            t[y] = t[y - 1];
+            t[y - 1] = z;
+        }
+}
+
 APRESS_COLD static int cmd_bench(const args *a) {
     char err[512];
     jbuf book;
     apress_options o;
     apress_doc *d = NULL;
     int sections = 30, pages = 0, tries, r;
-    double best = 1e30, times[5];
+    double best = 1e30, times[5], et[5];
     int pass;
-    size_t bytes = 0, rss;
+    size_t bytes = 0, rss, ebytes = 0;
     memset(&o, 0, sizeof o);
     o.deterministic = 1;
     /* calibration: the number of sections that makes the pages asked for */
@@ -561,34 +606,46 @@ APRESS_COLD static int cmd_bench(const args *a) {
         if (times[r] < best) best = times[r];
         pages = apress_page_count(d);
         free(pdf);
+        { /* 1.1: the EPUB of the same laid-out book (embed_fonts 0, no_cover 1) */
+            apress_epub_opts eo;
+            uint8_t *ep = NULL;
+            memset(&eo, 0, sizeof eo);
+            eo.no_cover = 1;
+            t0 = apress_os_now();
+            if (apress_build_epub(d, &eo, &ep, &ebytes)) {
+                say(stderr, "acuens-press --bench: the EPUB failed\n");
+                apress_close(d);
+                free(book.p);
+                return 1;
+            }
+            et[r] = (apress_os_now() - t0) * 1000.0;
+            free(ep);
+        }
         apress_close(d);
     }
     {
         double t[5];
-        int x, y;
         memcpy(t, times, sizeof t);
-        for (x = 1; x < 5; x++)
-            for (y = x; y > 0 && t[y - 1] > t[y]; y--) {
-                double z = t[y];
-                t[y] = t[y - 1];
-                t[y - 1] = z;
-            }
+        sort5(t);
+        sort5(et);
         rss = apress_os_peak_rss();
-        pass = t[2] < (double)a->gate_ms && rss < ((size_t)a->gate_mib << 20);
+        pass = t[2] < (double)a->gate_ms && rss < ((size_t)a->gate_mib << 20) && et[2] <= (double)a->gate_epub_ms;
         if (a->json) {
             say(stdout,
                 "{\n  \"schema\": \"%s\",\n  \"version\": \"%s\",\n  \"command\": \"bench\",\n  \"pages\": %d,\n  \"markdown_bytes\": %lu,\n"
                 "  \"pdf_bytes\": %lu,\n  \"median_ms\": %.1f,\n  \"best_ms\": %.1f,\n  \"peak_rss_bytes\": %lu,\n"
-                "  \"gate_ms\": %d,\n  \"gate_rss_bytes\": %lu,\n  \"pass\": %s\n}\n",
+                "  \"gate_ms\": %d,\n  \"gate_rss_bytes\": %lu,\n  \"epub_bytes\": %lu,\n  \"epub_median_ms\": %.1f,\n"
+                "  \"gate_epub_ms\": %d,\n  \"pass\": %s\n}\n",
                 APRESS_SCHEMA, APRESS_VERSION, pages, (unsigned long)book.n, (unsigned long)bytes, t[2], best, (unsigned long)rss,
-                a->gate_ms, (unsigned long)a->gate_mib << 20, pass ? "true" : "false");
+                a->gate_ms, (unsigned long)a->gate_mib << 20, (unsigned long)ebytes, et[2], a->gate_epub_ms, pass ? "true" : "false");
         } else {
             say(stdout,
                 "bench: %d pages (%lu B of Markdown+: text, tables, formulas, charts, code, notes, contents)\n"
                 "bench: parse + layout + PDF %lu B: median %.1f ms, best %.1f ms (5 runs); peak memory %.1f MiB\n"
-                "bench: gates < %d ms and < %d MiB: %s\n",
-                pages, (unsigned long)book.n, (unsigned long)bytes, t[2], best, (double)rss / 1048576.0, a->gate_ms, a->gate_mib,
-                pass ? "PASS" : "FAIL");
+                "bench: EPUB 3.3 of the laid-out book %lu B (no cover, the reader's fonts): median %.1f ms, best %.1f ms (5 runs)\n"
+                "bench: gates < %d ms, < %d MiB, EPUB <= %d ms: %s\n",
+                pages, (unsigned long)book.n, (unsigned long)bytes, t[2], best, (double)rss / 1048576.0, (unsigned long)ebytes, et[2], et[0],
+                a->gate_ms, a->gate_mib, a->gate_epub_ms, pass ? "PASS" : "FAIL");
         }
         free(book.p);
         return pass ? 0 : 1;

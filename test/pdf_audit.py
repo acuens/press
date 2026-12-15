@@ -859,7 +859,7 @@ def cli_e2e(binary, showcase, work):
     env.pop("SOURCE_DATE_EPOCH", None)
     # version, help, self-test
     p = run([binary, "--version"])
-    check(p.returncode == 0 and p.stdout.decode().strip() == "acuens-press 1.0.0", "--version")
+    check(p.returncode == 0 and p.stdout.decode().strip() == "acuens-press 1.1.0", "--version")
     check(run([binary, "--help"]).returncode == 0, "--help")
     p = run([binary, "--selftest"])
     check(p.returncode == 0, f"--selftest: {p.stdout.decode('utf-8', 'replace')} {p.stderr.decode('utf-8', 'replace')}")
@@ -887,7 +887,7 @@ def cli_e2e(binary, showcase, work):
     j = json.loads(p.stdout.decode("utf-8"))
     for k in ("schema", "version", "pages", "bytes", "fonts", "toc", "warnings", "build_ms"):
         check(k in j, f"--json: {k}")
-    check(j["schema"] == "acuens-press/1" and j["version"] == "1.0.0", "--json: schema and version")
+    check(j["schema"] == "acuens-press/1" and j["version"] == "1.1.0", "--json: schema and version")
     check(j["bytes"] == os.path.getsize(out) and j["pages"] >= 8, "--json: bytes and pages")
     check(isinstance(j["build_ms"], (int, float)) and j["build_ms"] >= 0, "--json: build_ms")
     body = j["fonts"][0]
@@ -940,8 +940,8 @@ def cli_e2e(binary, showcase, work):
     check(p.returncode == 0, "render into a Chinese folder")
     for k in (1, 2):
         w, h = png_info(os.path.join(pngdir, "page-%03d.png" % k))
-        check((w, h) == (595, 842), f"page {k} at 72 dpi is 595 x 842 ({w} x {h})")
-    print("pdf_audit cli: Chinese file and folder names: build and render (595 x 842 PNG at 72 dpi)")
+        check((w, h) == (595, 841), f"page {k} at 72 dpi is 595 x 841, A4 (595.28 x 841.89 pt) rounded down ({w} x {h})")
+    print("pdf_audit cli: Chinese file and folder names: build and render (595 x 841 PNG at 72 dpi: every pixel inside the page)")
     # inspect
     p = run([binary, "inspect", md, "--json"])
     check(p.returncode == 0, "inspect --json")

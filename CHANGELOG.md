@@ -2,6 +2,79 @@
 
 All notable user-facing changes to this project are documented here.
 
+## v1.1.0
+
+- **EPUB 3.3 from the same book** (`src/apress_epub.c`, pure C99, no ZIP or XML library): `acuens-press build book.md -o
+  book.epub` (an output named `.epub` in any case, or `--format epub`) writes the laid-out book as a reflowable EPUB 3.3
+  for Kindle (KDP), Apple Books, Kobo, Google Play Books, WeChat Read and Calibre. The OCF container is written by the
+  engine: the `mimetype` first, stored, its text at offset 38; every other entry deflated by `apress_deflate.c` (raw RFC
+  1951) or stored when that is not smaller; CRC-32, UTF-8 names, and with `--deterministic` the same bytes every time
+  (2026-01-01T00:00:00Z, or `SOURCE_DATE_EPOCH`), with GCC and with Clang.
+- **The package**: `content.opf` (`dc:identifier` from `--identifier`, `identifier:` or `urn:acuens:press:` and sixteen hex
+  digits of the title and the manuscript; `dc:title`, a BCP 47 `dc:language`, creator, publisher, rights, description,
+  date, `dcterms:modified`; the cover as `properties="cover-image"` and EPUB 2's `<meta name="cover">`;
+  `properties="svg"` exactly on the chapters that hold an `svg` element; `<spine toc="ncx">`), `nav.xhtml` (the contents as
+  nested lists, a level deeper at most, never an empty list; hidden landmarks) and `toc.ncx` for EPUB 2 readers.
+  `toc: true` puts the contents in the spine after the cover.
+- **Chapters and links**: a new XHTML document at each top-level `#` heading, `::: section`, `::: banner` and page
+  break (never an empty one). The book is written twice: every anchor first gets its chapter and an XML id (an NCName:
+  `id-` before an id that does not start with a Latin letter or `_`, `-2` after one used already in its document; CJK and
+  fullwidth punctuation, U+3001 - U+303F and U+FF00 - U+FFEF, never in it, nor two `-` together or one at its end:
+  `# 为什么？` is `id-为什么`), then
+  every `#id` link is written to its place (`#x` or `chNNN.xhtml#x`); a link to nothing becomes a `span`. `::: a href=`
+  is itself the link and nothing in it another (EPUB forbids `a` in `a`); any other container's `href=` puts its content
+  in one link. Footnotes are EPUB 3 notes (`epub:type="noteref"`, `footnote`) at the end of the chapter that first
+  refers to them, with a link back.
+- **The book's elements as its style sheets see them**: the tags of the print CSS layer (`section`, `aside`, `header`,
+  `figure`, `nav`, `table` with `thead` and `tbody` ...) with the book's classes and ids copied as they are, so a book's
+  sheets style its EPUB as they style its PDF; built-in containers carry `ap-*` classes styled by `book.css` from the
+  theme and the design tokens (grounds translucent or with their own ink: readers' night modes stay readable); code
+  tokens as `span.kw .str .cm .num .fn .punct`; tables with their alignments and `widths=`; task boxes; pictures as
+  `images/img001.png` (re-encoded from their pixels: no chunk of the file's own) or `.jpg` as they are.
+- **Drawings as SVG**: charts and TeX (inline `$...$` in ems of the text, in its colour; display `$$...$$` with its number)
+  as inline SVG from the same display list as the PDF, each run of text as wide as in the PDF whatever the reader's font;
+  a book's `::: svg` cleaned into well-formed XML: its own root and view box, SVG's names (`viewBox`, `refX`,
+  `markerWidth`, `linearGradient`, `clipPath` ...) restored, every element closed, a name given twice once, ids renamed
+  apart from the chapter's, no `script`, event attribute, foreign object or reference outside the drawing, theme colours
+  (`accent`, `ink` ...) as the book's own, a colour of `var()` moved into `style` where CSS reads it.
+- **Style sheets**: `author.css` is the book's sheets as a reader takes them: `@media print` and `all` unwrapped (what the
+  PDF reads), `@media` of a feature query (`(prefers-color-scheme: dark)`, `screen and (max-width: ...)`) kept with its
+  rules for the reader (but for print alone), screen-only rules, `@page`, `@font-face` and `@import` left out, each `url()`
+  picture bundled (or `none`); no host path, `file:///` or user name anywhere in the EPUB. A light book's sheets without a
+  night of their own end with one: `@media (prefers-color-scheme: dark)` inverts the page with its hues kept and the
+  pictures back, so dark headings, light cards and light drawings stay readable; the cover's document links `book.css`
+  alone (its picture as drawn, in any mode).
+- **Covers**: `cover_image:` (a PNG or JPEG), else a `::: cover` first page (or, with style sheets, a container alone on a
+  full-bleed first page of a page name of its own) drawn at 144 dpi as `cover.png`; `--no-cover` leaves it out; a book
+  without a cover gets none.
+- **`--embed-fonts`**: TrueType subsets (`apress_ttf_subset.c`) of the code points the book and its sheets (`content:
+  "..."`) write, the monospace font of its code (of all of them when an `@font-face` of the sheets names its file too: one
+  subset, no character of a label or a drawing's text missing), the sheets' `@font-face` faces under their own family
+  names, in `OEBPS/fonts/` with `fonts.css`; a font whose
+  licence forbids embedding (fsType 2) is left out with a message. Without it the EPUB uses the reader's fonts.
+- **Frontmatter**: `identifier:`, `publisher:`, `rights:`, `description:` and `cover_image:` (optional, without a message;
+  the PDF reads none of them).
+- **CLI**: `--format pdf|epub`, `--embed-fonts`, `--no-cover`, `--identifier`, `--publisher` (the EPUB's options refused
+  for a PDF, exit 2); `--json` of an EPUB (`"format": "epub"`, chapters, images, svgs, the subsets as fonts, `epub_ms`);
+  `--bench` times the EPUB of the same hundred pages too (gate 25 ms); `--selftest` builds an EPUB, inflates every entry,
+  checks its CRC-32 and reads its XML back.
+- **API**: `apress_epub_opts`, `apress_build_epub`, `apress_write_epub`; `APRESS_VERSION` 1.1.0 (`APRESS_SCHEMA` and
+  `APRESS_PDF_VERSION` as they were).
+- **Pixels**: a page drawn as pixels (`render`, `apress_render_rgba` / `apress_render_png`, the EPUB's cover, the studio)
+  is the page's size times the scale rounded down, every pixel inside the page, so a full-bleed ground reaches the last
+  column and row; 1.0.0 rounded to the nearest, and a last column or row partly outside the page kept a pale fringe of the
+  white canvas. Such a page is one pixel narrower or shorter than in 1.0.0 (A4 at 144 dpi: 1190 x 1683, was 1191 x 1684).
+- **PDF unchanged**: every PDF is 1.0.0's to the byte. Its `/Creator` names the version of the page layout
+  (`acuens-press 1.0.0`, `APRESS_PDF_CREATOR`), which 1.1 did not change.
+- **Tests**: `test/test_epub.h` (the container read back by a ZIP walker of its own, chapters, links, ids, notes, code,
+  tables, SVG, covers, subsets, privacy, determinism); the fuzzers write an EPUB of every mutated book and sheet and check
+  its container and XML; the scale test writes a thousand sections as EPUB within 300 ms, linearly; `test/epub_audit.py`
+  (standard library only) checks the samples, an `--embed-fonts` book and `print-css` with every class renamed.
+- **Gates**: `acuens-press` at most 415,000 B (GCC) and 435,000 B (Clang), the studio 535,000 B and 565,000 B.
+- **Known limits**: the studio previews and exports PDF only (it links the EPUB writer, unused); a subset's cmap maps
+  the first code point of each glyph (another drawn by the same glyph takes the reader's font); positioned and floating
+  elements, columns and page rules of a book's sheets are the reader's to honour.
+
 ## v1.0.0
 
 - **Initial release**: Markdown+ books to true vector PDF 1.7 in pure C99, with no third-party library at all: its own

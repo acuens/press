@@ -1,6 +1,6 @@
 ---
 name: acuens-press
-description: Write and publish Chinese, English or bilingual books, reports and handbooks as true vector PDF with acuens/press (Markdown+ to PDF 1.7 in pure C99). Use it to draft a manuscript with a design system in its frontmatter or a standard print style sheet (CSS), covers, chapter banners, cards, dark code cards, SVG figures bound to the sheet, colour emoji and a styled table of contents; to tune type size, leading, margins and density; and to check the result (deterministic builds, pdf_audit.py, rendered pages).
+description: Write and publish Chinese, English or bilingual books, reports and handbooks as true vector PDF and reflowable EPUB 3.3 with acuens/press (Markdown+ to PDF 1.7 and EPUB 3.3 in pure C99). Use it to draft a manuscript with a design system in its frontmatter or a standard print style sheet (CSS), covers, chapter banners, cards, dark code cards, SVG figures bound to the sheet, colour emoji and a styled table of contents; to tune type size, leading, margins and density; and to check the result (deterministic builds, pdf_audit.py, epub_audit.py, rendered pages).
 ---
 
 # Publishing with acuens/press
@@ -12,6 +12,7 @@ bookmarks) and writes a PDF whose text stays text. Build `./build.sh build` once
 
 ```sh
 acuens-press build book.md -o book.pdf --deterministic --json   # pages, fonts, contents, warnings
+acuens-press build book.md -o book.epub --deterministic --json  # the same book as EPUB 3.3 (chapters, pictures, drawings)
 acuens-press render book.md -o pages --dpi 110 --pages 1-4      # PNG pages to look at
 acuens-press inspect book.md --json                             # without writing anything
 ```
@@ -43,6 +44,8 @@ the plain book (formulas, charts, tables, footnotes).
 | `number_headings` `equation_numbers` | `true` | 1.2.3 headings; (1) formulas |
 | `font` `mono` `emoji_font` | a `.ttf` / `.ttc` path | the fonts (else LXGW WenKai GB Screen, then the system's; the system's colour emoji font for emoji) |
 | `style` | `styles.css` (several: `a.css, b.css`) | print style sheets, relative to the book (see "A print style sheet") |
+| `identifier` `publisher` `rights` `description` | text (`urn:isbn:978...`, a UUID URN) | the EPUB's metadata (`--identifier`, `--publisher` win); without an identifier a stable `urn:acuens:press:...` of the book |
+| `cover_image` | a `.png` / `.jpg` path | the EPUB's cover picture, before a `::: cover` drawn as one |
 
 A value the engine does not know gives a warning (in `--json`) and the default: read the
 warnings after every build.
@@ -312,6 +315,30 @@ Every problem is a warning in `--json` (`warnings`), said once, never a crash:
   without its braces, a sheet that cannot be read or is over 4 MiB; a `background-image` that
   cannot be read, is not PNG or JPEG, is over 32 MiB, or is not a local file (`http`, `data:`).
 
+## The EPUB of a book
+
+`-o book.epub` (or `--format epub`) writes the same book as EPUB 3.3 for Kindle, Apple Books,
+Kobo, Google Play Books, WeChat Read and Calibre. What to know when writing for both:
+
+- Chapters start at each top-level `#` heading, `::: section`, `::: banner` and `\pagebreak`:
+  give each chapter its `#` (or a section) and the EPUB's contents follow the PDF's.
+- Link with `[text](#id)`: every anchor (headings, `{#id}`, `::: div #id`, `fig-1`, footnotes)
+  is found in whatever chapter it lands in. A link to nothing becomes plain text, silently in the
+  EPUB: read the PDF build's warnings ("a link to nowhere").
+- Covers: a `::: cover` first (drawn as the cover picture), or `cover_image: cover.jpg` (1600 x
+  2560 px suits KDP); `--no-cover` leaves it out. A style sheet's full-bleed first page (a page
+  of its own name, `margin: 0`) is drawn as the cover too.
+- Readers bring their own fonts unless `--embed-fonts` (subsets of what the book writes; check
+  the fonts' licences). Charts and formulas are SVG, sized to the text.
+- A print style sheet comes along as `author.css` (no `@page` or `@font-face`: those are the
+  paper's); `position`, `float` and columns are the reader's to honour, so keep the meaning in
+  the text, not in the layout. Its `@media (prefers-color-scheme: dark)` and other feature
+  queries are kept; a light book's sheet without one gets a night mode of its own (the page
+  inverted, hues and pictures kept): write your own `@media (prefers-color-scheme: dark)` to
+  choose the night colours yourself.
+- Check it: `python3 -I test/epub_audit.py --epub book.epub` (the container, every XML document,
+  the manifest, every link and fragment, ids, fonts, no host path).
+
 ## Checking a book
 
 1. `acuens-press build book.md -o book.pdf --deterministic --json`: exit 0, and read
@@ -321,6 +348,7 @@ Every problem is a warning in `--json` (`warnings`), said once, never a crash:
    files named (`--font`, `--mono`, `--emoji-font`) and `--no-system-fonts` as well as
    `--deterministic`.
 3. `python3 -I test/pdf_audit.py --pdf book.pdf`: the structure, xref, `%%EOF`, page tree,
-   fonts, the text read back, outlines and links, shadings, and the count of `2 Tr`.
+   fonts, the text read back, outlines and links, shadings, and the count of `2 Tr`; for the
+   EPUB `python3 -I test/epub_audit.py --epub book.epub`.
 4. `acuens-press render book.md -o pages --dpi 110 --pages 1-3` and look: the cover's footer,
    the contents' page (its header says 目录 / Contents), a banner, a table with capsules.

@@ -1,8 +1,9 @@
 /*
- * acuens_press.h - Acuens Press 1.0, a pure C99 publishing engine: Markdown+ books (YAML
+ * acuens_press.h - Acuens Press 1.1, a pure C99 publishing engine: Markdown+ books (YAML
  * frontmatter, CJK and Latin text, tables, code, TeX math, vector charts and SVG, cards,
  * columns, footnotes, a table of contents) laid out into pages and written as true vector
- * PDF 1.7, PNG images or a stream of vector primitives for any rasterizer.
+ * PDF 1.7, PNG images or a stream of vector primitives for any rasterizer; and (1.1) the same
+ * book as a reflowable EPUB 3.3.
  *
  * One public header, apress_ prefix, no platform headers. A document is parsed, laid out and
  * paginated when it is opened; it is then immutable and may be rendered any number of times.
@@ -20,7 +21,7 @@
 extern "C" {
 #endif
 
-#define APRESS_VERSION "1.0.0"
+#define APRESS_VERSION "1.1.0"
 #define APRESS_SCHEMA "acuens-press/1"
 
 typedef struct apress_doc apress_doc;
@@ -94,7 +95,23 @@ const apress_font_info *apress_font_get(const apress_doc *doc, int i);
 /* The PDF 1.7 of the document; *out is freed with apress_free. Returns 0 on success. */
 int apress_build_pdf(apress_doc *doc, uint8_t **out, size_t *size);
 int apress_write_pdf(apress_doc *doc, const char *utf8_path);
-/* Page page as RGBA8 pixels at scale pixels per point (scale 1: 72 dpi); free with apress_free. */
+/* 1.1: EPUB 3.3 output options (a zeroed struct keeps every default). */
+typedef struct apress_epub_opts {
+    int embed_fonts;              /* 1: embed subsetted TrueType fonts + @font-face rules; 0 (default): reader/system fonts */
+    int no_cover;                 /* 1: omit cover image & cover.xhtml; 0 (default): include cover when available */
+    const char *identifier;       /* dc:identifier (ISBN / UUID / URI); NULL: frontmatter, else deterministic urn:acuens:press:<hex> */
+    const char *publisher;        /* dc:publisher; NULL: frontmatter or omitted */
+    const char *rights;           /* dc:rights; NULL: frontmatter or omitted */
+} apress_epub_opts;
+
+/* Builds a standards-compliant EPUB 3.3 container (.epub ZIP) in memory; *out is freed with apress_free.
+ * Returns 0 on success, -1 on failure. opts may be NULL (every default). The same book, options and
+ * timestamp give the same bytes when the document was opened with deterministic set. */
+int apress_build_epub(apress_doc *doc, const apress_epub_opts *opts, uint8_t **out, size_t *size);
+int apress_write_epub(apress_doc *doc, const apress_epub_opts *opts, const char *utf8_path);
+
+/* Page page as RGBA8 pixels at scale pixels per point (scale 1: 72 dpi), the page's size times scale rounded down (every
+ * pixel inside the page); free with apress_free. */
 int apress_render_rgba(apress_doc *doc, int page, float scale, uint8_t **rgba, int *w, int *h);
 /* The same as a PNG file in memory, at dpi dots per inch. */
 int apress_render_png(apress_doc *doc, int page, float dpi, uint8_t **png, size_t *size);
@@ -129,8 +146,9 @@ const char *apress_version(void);
  * 1 monospace (LXGW WenKai Mono GB Screen first). Returns 0 and the path, -1 when none. */
 int apress_find_font(int role, char *path, size_t cap);
 
-/* The engine's own checks (Deflate, TrueType, PDF, parser, math, charts, layout) on built-in
- * inputs; a line of results in report. Returns 0 when all pass. */
+/* The engine's own checks (Deflate, TrueType, PDF, parser, math, charts, layout, 1.1: an EPUB
+ * built, inflated and read back as XML) on built-in inputs; a line of results in report. Returns 0
+ * when all pass. */
 int apress_selftest(char *report, size_t cap);
 
 #ifdef __cplusplus

@@ -10,6 +10,7 @@
  *   apress_render.c  the Page Display Tree to PDF (apress_pdf), to pixels (a scanline
  *                    rasterizer of its own) and to any apress_sink
  *   apress_os.c      files (UTF-8 names everywhere), memory maps, clocks, the system's fonts
+ *   apress_epub.c    1.1: the laid-out book as EPUB 3.3 (OCF ZIP, package, navigation, XHTML, SVG, sheets, fonts)
  *
  * Direction of the dependencies: the engine uses the PDF boundary (apress_pdf.h, apress_core.h),
  * never the reverse.
@@ -127,6 +128,9 @@ typedef struct apress_meta {
     const char *font_synthesis, *font_size, *line_height, *density, *toc_subtitle;
     /* R5: the colour emoji font; the style sheets (one or more paths, by commas or spaces) */
     const char *emoji_font, *style;
+    /* 1.1: the publishing metadata of the EPUB (dc:identifier, dc:publisher, dc:rights, dc:description) and its cover picture
+     * (a PNG or JPEG file, before a ::: cover drawn as one); the PDF reads none of them */
+    const char *identifier, *publisher, *rights, *description, *cover_image;
     int toc, number_headings, equation_numbers; /* -1: not set */
 } apress_meta;
 
@@ -303,6 +307,8 @@ int apress_math(apress_doc *d, const char *tex, int len, float size, int display
 int apress_chart(apress_doc *d, const char *src, int len, float width, apress_ivec *v, float *h, int line);
 /* a ::: svg block: arg holds "viewbox=W H" (or W H), fitted to width */
 int apress_svg(apress_doc *d, const char *src, int len, const char *arg, float width, apress_ivec *v, float *h, int line);
+/* 1.1: an SVG colour as ::: svg reads it (#hex, rgb(), the theme's names: ink, accent ...): 0xRRGGBBAA, *ok 0 when none */
+uint32_t apress_svg_color(const apress_doc *d, const char *s, int n, int *ok);
 /* ---------------------------------------------------------------- the print CSS layer (apress_css.c) */
 
 /* a length: pt points plus pct per cent of the containing block (calc() keeps both); set 0: not given; a: auto */
@@ -416,6 +422,11 @@ int apress_css_page_margins(apress_doc *d, const char *name, float *m);
 int apress_css_page_margins_at(apress_doc *d, const char *name, int page, float *m);
 /* R7: 1 when the book's style sheets have an @page rule of their own (the page theirs: no built-in header or footer) */
 int apress_css_has_page(const apress_doc *d);
+/* 1.1, the EPUB's author.css and fonts.css: the i-th sheet the book read (frontmatter style:, --style, ::: style, in that
+ * order; comments out), its folder; the i-th @font-face (its family, the slot of its file (-1: none), its weights and style).
+ * 0, or -1 past the last */
+int apress_css_sheet(const apress_doc *d, int i, const char **text, int *len, const char **dir);
+int apress_css_face_at(const apress_doc *d, int i, const char **family, int *fl, int *slot, int *wmin, int *wmax, int *italic);
 
 /* R5, the style sheets for SVG (apress_css.c): a presentation property of an SVG element by its class (0: none); var(--x)
  * in *v expanded in place (a copy in the arena); a CSS colour (#hex, rgb(), rgba(), names, transparent), *ok 0 when not one;
@@ -514,6 +525,22 @@ typedef struct apress_image {
     int pdf_id;
 } apress_image;
 
+/* ---------------------------------------------------------------- 1.1: EPUB (apress_epub.c) */
+
+/* the PDF's /Creator: the version of the page layout, which 1.1 left as it was (its PDFs are 1.0.0's to the byte) */
+#define APRESS_PDF_CREATOR "acuens-press 1.0.0"
+
+/* what the last EPUB built held (--json): its chapters, pictures (the cover with them), SVG drawings, ZIP entries, the
+ * fonts embedded (subsets: role body, mono or face), the time it took */
+typedef struct apress_epub_info {
+    int chapters, images, svgs, entries, nfonts;
+    double ms;
+    apress_font_info fonts[16];
+} apress_epub_info;
+/* the container checked: the mimetype first (stored, its text at offset 38), every entry inflated to its size and CRC-32,
+ * clean relative names, every .xml .opf .ncx .xhtml well-formed XML. The number of entries, or -1 and why */
+int apress_epub_check(const uint8_t *epub, size_t n, char *why, size_t cap);
+
 /* ---------------------------------------------------------------- the document */
 
 /* R7: the fonts of a style's font-family as a role of its own (AP_COMBO0 + k): its first face (an @font-face's slot, or
@@ -577,6 +604,7 @@ struct apress_doc {
     int nabs;                  /* R6: absolutely positioned elements laid out (their order) */
     double parse_ms, layout_ms;
     int oom;
+    apress_epub_info epub;     /* 1.1: the last EPUB built */
 };
 
 int apress_layout(apress_doc *d);  /* fonts, boxes, pagination, contents (apress_flow.c) */

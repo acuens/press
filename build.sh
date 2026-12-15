@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds, tests, benchmarks and audits acuens/press. Linux, macOS, Windows (MSYS2 or Git Bash
-# with MinGW-w64). Runs under Bash 3.2 (macOS /bin/bash) to 5.x.
+# Builds, tests, benchmarks and audits acuens/press (PDF 1.7 and, since 1.1, EPUB 3.3). Linux, macOS,
+# Windows (MSYS2 or Git Bash with MinGW-w64). Runs under Bash 3.2 (macOS /bin/bash) to 5.x.
 #
 #   ./build.sh                  deps, build, test, bench, audit
 #   ./build.sh build            build/acuens-press (the CLI), build/acuens-press-studio (the
@@ -12,8 +12,11 @@
 #                               and PNG; test/pdf_audit.py (structure, xref, Flate, font subsets,
 #                               text through ToUnicode, outlines, links, determinism, Chinese
 #                               paths, exit codes; the design and editorial samples); the
-#                               studio's --selftest and --snapshot
-#   ./build.sh bench            a hundred pages: time and peak memory against the gates
+#                               studio's --selftest and --snapshot; the four samples and an
+#                               --embed-fonts book as EPUB 3.3 through test/epub_audit.py (OCF,
+#                               XML, manifest, links, ids, privacy, determinism, renamed classes)
+#   ./build.sh bench            a hundred pages: time and peak memory against the gates, and the
+#                               EPUB of the same laid-out book against its own
 #   ./build.sh audit [PART]     hard gates; PART: binaries, source, workflows, privacy or all
 #   ./build.sh deps             fetch (if needed) and check the pinned dependency only
 #   ./build.sh update-deps TAG  pin acuens/ui to its release TAG (vX.Y.Z): rewrites deps.lock
@@ -36,15 +39,16 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# the programs' sizes in bytes, at most (R7: @font-face faces, smooth shadows, mitered borders, round clips), GCC's and Clang's
-CLI_MAX=375000
-CLI_MAX_CLANG=395000
-STUDIO_MAX=495000
-STUDIO_MAX_CLANG=525000
+# the programs' sizes in bytes, at most (1.1: the EPUB 3.3 writer), GCC's and Clang's
+CLI_MAX=415000
+CLI_MAX_CLANG=435000
+STUDIO_MAX=535000
+STUDIO_MAX_CLANG=565000
 MACOS_MIN=12.0
 GLIBC_MAX=2.34
 BENCH_MS=70         # a hundred and one pages, the median of five builds, milliseconds
 BENCH_MIB=16        # their peak memory, MiB
+BENCH_EPUB_MS=25    # 1.1: the EPUB of the same laid-out book (no cover, the reader's fonts), the median, milliseconds
 WARN=(-std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -ffp-contract=off -Iinclude -Isrc)
 # code generation: no loop unrolling (GCC's -O2 default, also for Clang) and no jump tables; the
 # library's objects and the programs on Linux and macOS: sections for --gc-sections / -dead_strip
@@ -53,8 +57,9 @@ OBJSECT=(-ffunction-sections -fdata-sections -fno-unroll-loops -fno-jump-tables)
 SECT=("${OBJSECT[@]}")
 # the PDF boundary: these three sources build and link alone (test/pdf_seam_test.c)
 PDFKIT=(src/apress_pdf.c src/apress_ttf_subset.c src/apress_deflate.c)
-# the engine: the boundary, the publishing modules and the thin platform layer
-ENGINE=("${PDFKIT[@]}" src/apress_parse.c src/apress_math.c src/apress_chart.c src/apress_css.c src/apress_flow.c src/apress_render.c src/apress_os.c)
+# the engine: the boundary, the publishing modules (1.1: the EPUB writer) and the thin platform layer
+ENGINE=("${PDFKIT[@]}" src/apress_parse.c src/apress_math.c src/apress_chart.c src/apress_css.c src/apress_flow.c src/apress_render.c src/apress_epub.c
+    src/apress_os.c)
 DEPS_LOCK=deps.lock
 UI=          # the acuens/ui source tree, once resolved (deps_resolve sets UI_SRC and STUDIO_PLAT too)
 # ASan + UBSan; float-cast-overflow named too (clang's "undefined" has it, gcc's does not)
@@ -522,7 +527,7 @@ run_tests() {
     cc=$(compiler)
     mkdir -p build
     build_test "build/test_press$EXE"
-    "./build/test_press$EXE" --fuzz "$fuzz" --scale-pdf build/scale-1000.pdf
+    "./build/test_press$EXE" --fuzz "$fuzz" --scale-pdf build/scale-1000.pdf --scale-epub build/scale-1000.epub
     if [ "$OS" = linux ] && [ "${SANITIZE:-1}" != 0 ]; then
         sanitizers_work address,undefined,float-cast-overflow || die "test: the compiler cannot build with ASan + UBSan (SANITIZE=0 to skip)"
         build_test build/test_press_asan "${SAN[@]}"
@@ -543,8 +548,12 @@ run_tests() {
     font=$("$py" -I test/pdf_audit.py --print-font "$CLI" 2>/dev/null || true)
     "$py" -I test/pdf_audit.py --seam "build/pdf_seam_test$EXE" ${font:+--font "$font"} --work build/pdf-audit/seam
     "$py" -I test/pdf_audit.py --pdf build/scale-1000.pdf --margin 0 # a thousand pages, card frames and anchors
+    "$py" -I test/epub_audit.py --epub build/scale-1000.epub        # 1.1: their EPUB, a chapter each, links across them
     "$py" -I test/pdf_audit.py --cli "$CLI" --showcase examples/showcase.md --design examples/design.md --editorial examples/editorial.md \
         --stylesheet examples/print-css.md --work build/pdf-audit
+    # 1.1: the samples as EPUB 3.3, one with its fonts embedded, the sheets' classes renamed: OCF, XML, package, links, privacy
+    "$py" -I test/epub_audit.py --cli "$CLI" --showcase examples/showcase.md --design examples/design.md --editorial examples/editorial.md \
+        --stylesheet examples/print-css.md --work build/epub-audit
     "$STUDIO" --selftest examples/showcase.md
     rm -rf build/test-snapshots
     "$STUDIO" --snapshot build/test-snapshots examples/showcase.md
@@ -553,7 +562,7 @@ run_tests() {
 
 bench() {
     [ -x "$CLI" ] || build_cli
-    "$CLI" --bench --gate-ms "$BENCH_MS" --gate-mib "$BENCH_MIB"
+    "$CLI" --bench --gate-ms "$BENCH_MS" --gate-mib "$BENCH_MIB" --gate-epub-ms "$BENCH_EPUB_MS"
 }
 
 # the programs: size, libraries, hardening, the library's symbols, self-tests

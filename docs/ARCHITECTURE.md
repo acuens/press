@@ -28,6 +28,7 @@
 | `src/apress_css.c` | the print CSS layer: sheets, selectors, the cascade, `var()`, `calc()`, computed styles, `@page` |
 | `src/apress_flow.c` | themes, fonts and fallback (colour emoji first for emoji), line breaking, blocks to boxes, CSS boxes, pagination, decoration |
 | `src/apress_render.c` | the page walker and its three outputs; the self-test |
+| `src/apress_epub.c` | 1.1: the laid-out book as EPUB 3.3: the OCF ZIP, chapters and anchors, XHTML, SVG, sheets, fonts, the package |
 | `src/apress_os.c` | files (UTF-8 paths, wide APIs on Windows), mapping fonts, finding fonts, clocks, memory |
 | `src/apress_cli.c`, `src/apress_studio.c` | the two programs |
 
@@ -552,6 +553,8 @@ over-page header, footer and footnote rule) and hands them to one of three outpu
 - **Pixels** (`apress_render_rgba`, `apress_render_png`): the engine's own sink, a scanline
   rasterizer accumulating signed areas per cell (non-zero winding), round joins and caps,
   bilinear images, in strips of 64 rows; `--selftest` of the studio compares both rasterizers.
+  The canvas is the page's size times the scale rounded down (1.1; the studio's the same), every
+  pixel inside the page: a full-bleed ground covers the last column and row whole.
 
 **Clips in pixels** (R7). A clip with corners or of a path is more than a sink's rectangle. The
 engine's rasterizer keeps a mask (a byte a pixel: the clip's coverage, even-odd or non-zero, times
@@ -574,6 +577,97 @@ paint, composited premultiplied) and an image at an opacity; for the engine's ow
 are freed at once, for a sink of its own (the studio's) they stay in the document's arena, made
 once for a scale and place. Dashes of lines and paths run on from one segment to the next; a turned text's
 outlines turn about its origin.
+
+## EPUB 3.3
+
+`src/apress_epub.c` (1.1) writes the book a document already holds, parsed and laid out, as a
+reflowable EPUB 3.3: the PDF and the EPUB come from one opening. Nothing of it reaches the PDF
+boundary (`test/pdf_seam_test.c` links the same three files as before), and nothing in it reads a
+book's class name: classes and ids are copied into the XHTML as they are.
+
+**The container.** An OCF ZIP written here: the `mimetype` entry first, stored, no flags, no extra
+field (its text at offset 38), then every entry deflated by `apress_zlib_compress` with its 2-byte
+zlib head and Adler-32 trailer taken off (raw RFC 1951), or stored when that is not smaller
+(pictures are stored at once); CRC-32 from `apress_crc32`, UTF-8 names (flag 0x0800), "made by"
+and "needed" 2.0. With `--deterministic` every entry's time is 2026-01-01 00:00 and
+`dcterms:modified` 2026-01-01T00:00:00Z (`SOURCE_DATE_EPOCH` gives its own); a civil date comes
+from the seconds without the C library. The entries are sorted into a fixed order before the
+archive is written: the mimetype, `META-INF/container.xml`, `OEBPS/content.opf`, `nav.xhtml`,
+`toc.ncx`, the sheets, the chapters, the pictures, the fonts.
+
+**Chapters.** The top-level blocks are cut into chapters at a level-1 heading, a `::: section`,
+a `::: banner` and a page break, never leaving an empty chapter (a `::: style`, a page break and
+an empty container show nothing). The cover block is the cover picture, not text.
+
+**Two passes.** Every chapter is written twice into one buffer. The first pass gives every
+anchor (a heading's id, a block's `#id`, a link's `{#id}`, `fig-N`, `eq-N`, `fn-N`, `fnref-N`) an
+XML id unique in its document, an NCName whose first character is a Latin letter or `_` (`id-`
+before anything else, and before `ap-`, the writer's own), `-2`, `-3` after one already given;
+a character a name cannot hold, CJK and fullwidth punctuation (U+3001 - U+303F, U+FF00 - U+FFEF)
+too, is a `-`, never two together nor one at the end (`# 为什么？` is `id-为什么`);
+the first of each id the book writes is entered with its chapter in a hash table. The second pass
+writes the documents, each `#id` link to `#x` or `chNNN.xhtml#x`, or, when it reaches nothing, a
+`span` with the link's classes. Ids come out the same in both passes because the passes walk the
+same tree in the same order (drawings, skipped by the first, give out ids of their own prefix
+only). Footnotes go at the end of the chapter that first refers to them, as `epub:type`
+`noteref` / `footnote` with a link back; a reference inside a link is a plain number.
+
+**Elements.** Blocks keep the tags the print CSS layer gives them (`p`, `h1`-`h4`, `ul` / `ol` /
+`li`, `blockquote`, `pre`, `table` / `thead` / `tbody` / `th` / `td`, `figure` and `figcaption`,
+`aside` for callouts, `header` for banners, `section`, `div`, `a`, `nav`), so the book's sheet
+selects the same elements in both outputs. Inline runs are flat in the parser: the writer opens
+and closes `a`, `strong`, `em`, `del`, `mark` and spans (classes, a colour, a capsule) as the
+style of each run changes. `::: a href=` is itself the link and nothing inside it another (inner
+links become spans); any other container's `href=` wraps its content in one `a`. Built-in
+containers carry `ap-*` classes (`ap-callout ap-note`, `ap-card`, `ap-banner`, `ap-columns`,
+`ap-goal`, `ap-code`, ...) for `book.css`.
+
+**Drawings.** Charts and TeX are drawn from the same display list as the PDF
+(`apress_chart`, `apress_math`) as inline SVG: rectangles, lines, paths and text, each text run
+given its PDF width (`textLength`) so that another font keeps the layout. Inline formulas are
+sized in ems of the text and drawn in `currentColor` (a reserved ink marks them), display ones
+centred with their number. A book's `::: svg` is passed as its source, cleaned in one pass into
+well-formed XML: the writer's root (`xmlns`, `viewBox` from the block's argument or the source's
+own `<svg>`, the theme's ink as `fill`), SVG's spelling of names restored (`viewbox`, `refx`,
+`lineargradient` ...), every element closed, a name given twice (in any case) once, ids and the
+references to them renamed `ap-sN-...`, `script`, `foreignObject`, `image`, event attributes and
+references outside the drawing removed, stray `&` escaped, `&nbsp;` a character reference, the
+theme's colour names as hex, a colour of `var()` moved into `style` where CSS reads it.
+
+**Style sheets.** `book.css` is written from the theme and the design tokens; with style sheets
+of the book's own it holds only the built-in containers and drawings, the rest being the book's
+(as in its PDF). Grounds are translucent or carry their own ink, so night modes stay readable.
+`author.css` is the book's sheets as `apress_css.c` read them (comments out), statement by
+statement: `@media print` and `all` unwrapped and screen-only rules left out (what the PDF reads),
+`@media` of a feature query (a `(` in its prelude: `(prefers-color-scheme: dark)`, `screen and
+(max-width: ...)`) kept with its rules made safe the same way, but for print alone (unwrapped),
+`@page`, `@font-face`, `@import` and other at-rules left out, each `url()` a picture loaded as the
+PDF loads it and bundled as `../images/imgNNN`, or `none`. Print sheets paint light grounds and
+dark inks that a reader's night mode cannot reach, so the sheets of a light theme without a
+`prefers-color-scheme` of their own end with one night: the page inverted (`invert(.91)`) with its
+hues turned back (`hue-rotate(180deg)`) and pictures inverted again, no class named. The cover's
+document links `book.css` alone, its picture untouched by the book's margins or that filter.
+
+**Fonts.** With `embed_fonts`, the body font gets a subset of every code point the manuscript
+writes (with printable ASCII, the labels and the sheets' text: `content: "..."`), the monospace
+font one of its code, or of the body's set when an `@font-face` of the sheets is its file too (a
+label or a drawing's text in that family outside the code: one subset, nothing missing), the
+sheets' `@font-face` faces the body's set under their own family names, weights and styles; one file per
+font program (`fonts/fN.ttf`, with a cmap), `fonts.css` declaring them. A font whose licence
+forbids embedding (fsType 2) is left out with a message.
+
+**Pictures and the cover.** A book's PNG is written again from its decoded pixels (no chunk of the
+file's own, alpha only when used), a JPEG as it is. The cover is `cover_image:` (PNG or JPEG),
+else the first block when it is a `::: cover` on page 0, or, in a book with style sheets, a
+container alone on a full-bleed first page (a named page with no margin, the next page another):
+page 0 drawn at 144 dpi by the engine's own rasterizer. A book without one has no cover.
+
+**Checks.** `apress_epub_check` (the self-test, the tests and the fuzzers) reads a container back:
+the end of central directory, every entry's local header, the mimetype at 38, every entry inflated
+to its size and its CRC-32, clean names, and every `.xml`, `.opf`, `.ncx` and `.xhtml` through a
+small XML 1.0 well-formedness reader. `test/epub_audit.py` goes further with Python's own parser:
+the manifest whole, every link and fragment, ids, the spine, the NCX, the sheets, the fonts'
+checksums, no host path.
 
 ## The studio
 
@@ -615,8 +709,8 @@ UndefinedBehaviorSanitizer (with `float-cast-overflow`).
 
 ## Gates
 
-`./build.sh audit` checks: the CLI at most 375 000 bytes (395 000 with Clang) and the studio
-at most 495 000 (525 000 with Clang; R7's gates); the
+`./build.sh audit` checks: the CLI at most 415 000 bytes (435 000 with Clang) and the studio
+at most 535 000 (565 000 with Clang; 1.1's gates); the
 libraries each program links (the CLI: KERNEL32 and the UCRT, `libc.so.6` with glibc 2.34 or
 older symbol versions, libSystem); ASLR, DEP, PIE, RELRO, BIND_NOW, a non-executable stack
 and the stack protector where they apply; the library's symbols (`apress_` only, no `main`);
@@ -624,7 +718,10 @@ the PDF boundary's includes and names; no `<math.h>`, no libm call, no `_GNU_SOU
 third-party header; `deps.lock` and the files in use; the workflows; personal data in files
 and history. `test/pdf_audit.py` reads every PDF the tests make with nothing but the Python
 standard library: the cross-reference offsets, every Flate stream, the font programs and their
-table checksums, the text recovered through ToUnicode, the outlines and the links.
+table checksums, the text recovered through ToUnicode, the outlines and the links; and
+`test/epub_audit.py` every EPUB they make (the container, every XML document, the manifest, the
+links and fragments, the ids, the fonts, no host path). `./build.sh bench` also times the EPUB of
+the hundred pages (at most 25 ms).
 
 On Windows the programs are linked with link-time optimization: MinGW ld keeps every
 function's unwind table (`KEEP(*(.pdata*))`), so `--gc-sections` alone removes nothing, while

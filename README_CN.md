@@ -2,12 +2,12 @@
 
 [English](README.md)
 
-纯 C99 从零自研的矢量出版引擎：用纯文本写书，直出真矢量 PDF 1.7。零浏览器、零 TeX、零 FreeType、零 HarfBuzz、零 zlib、零 libpng、零 PDF 库、零 C++，连 libm 都不用。人和 AI 智能体都能写的 Markdown+ 书稿，毫秒级排成带封面、目录、标题编号、卡片与提示框、分栏、跨页重复表头的长表格、代码、TeX 公式、图表和矢量图解的整本书。书稿也可以带一份标准的打印样式表：浏览器怎样打印，这里就怎样排，任何类名对引擎都没有特殊含义。
+纯 C99 从零自研的矢量出版引擎：用纯文本写书，直出真矢量 PDF 1.7，以及（1.1 起）可重排的 EPUB 3.3。零浏览器、零 TeX、零 FreeType、零 HarfBuzz、零 zlib、零 libpng、零 PDF / ZIP / XML 库、零 C++，连 libm 都不用。人和 AI 智能体都能写的 Markdown+ 书稿，毫秒级排成带封面、目录、标题编号、卡片与提示框、分栏、跨页重复表头的长表格、代码、TeX 公式、图表和矢量图解的整本书。书稿也可以带一份标准的打印样式表：浏览器怎样打印，这里就怎样排，任何类名对引擎都没有特殊含义。
 
 三样东西共用一颗引擎：
 
-- **`acuens-press`**，无头出版命令（不超过 360 KB；Clang 构建不超过 380 KB）：`build` 生成 PDF，`render` 输出 PNG 页面，`inspect` 检视书稿，全部支持给工具和智能体用的 JSON 报告。
-- **`acuens-press-studio`**，原生 60 FPS 分屏预览台（不超过 480 KB；Clang 构建不超过 510 KB），由 `deps.lock` 锁定的 [Acuens UI 1.0.0](https://github.com/acuens/ui) 绘制：左侧目录、中间页面，书稿一保存就原地重排。
+- **`acuens-press`**，无头出版命令（不超过 415 KB；Clang 构建不超过 435 KB）：`build` 生成 PDF 或 EPUB，`render` 输出 PNG 页面，`inspect` 检视书稿，全部支持给工具和智能体用的 JSON 报告。
+- **`acuens-press-studio`**，原生 60 FPS 分屏预览台（不超过 535 KB；Clang 构建不超过 565 KB），由 `deps.lock` 锁定的 [Acuens UI 1.0.0](https://github.com/acuens/ui) 绘制：左侧目录、中间页面，书稿一保存就原地重排。
 - **`libacuens_press.a`**，以静态库形式提供的引擎（`include/acuens_press.h`），以及可以单独使用的 PDF 写入内核（`include/apress_pdf.h`），后者不依赖任何其他模块。
 
 ## 页面由什么构成
@@ -42,6 +42,8 @@ acuens-press build book.md -o book.pdf                    # --theme paper|print|
 acuens-press build book.md -o book.pdf --deterministic --json
 acuens-press build book.md -o book.pdf --style print.css      # 打印样式表（也可在 frontmatter 写 style:）
 acuens-press build book.md -o book.pdf --font body.ttf --mono mono.ttf --emoji-font emoji.ttf --no-system-fonts
+acuens-press build book.md -o book.epub                   # EPUB 3.3（或 --format epub）；--embed-fonts、--no-cover
+acuens-press build book.md -o book.epub --identifier urn:isbn:9780000000002 --publisher "Acuens" --json
 acuens-press render book.md -o pages/ --dpi 150 --pages 1-3
 acuens-press inspect book.md --json                       # 页数、字体、目录、警告
 acuens-press --selftest
@@ -99,6 +101,10 @@ series "Long Call" #A84C12: -8, -8, -8, 2, 12
 
 在 frontmatter 写 `style: print.css`（可用逗号列出多个）、命令行加 `--style FILE.css`（可重复），或写一个 `::: style` 块，就能给书套上标准的 W3C 打印样式表。每个块都是一个带 HTML 标签的元素（`h2`、`p`、`ul`/`li`、`table`/`thead`/`th`/`td`、`pre`、`blockquote`、`figure`、`svg`、`strong`、`em`、`code`、`a`、`span`）；类名与 id 来自 `::: div .a .b`、`::: section #x`、`::: .a`、任意容器的 `::: card .a`、表格/列表/引用/段落/代码之前的 `{.a #x widths=...}` 一行（或包住表格的 `::: table .a`）、标题属性 `{#id .a .notoc}`，以及行内 `[文字]{.a .b}`（`[文字]{#B91C1C}` 只改颜色）。每个块的 `#id`（任意字母开头，如 `#ch1`、`#front`）都是锚点；`::: a .row href=#ch1` 让整个块成为链接，`[文字](#ch1){.a}` 给链接加类名。样式表整份读入：注释、`@media print` / `all`（跳过 `screen`）、`@font-face`（`src` 列表里样式表旁的 `url()` 或 `file:///` 路径、`font-weight` 及其范围、`font-style`：同一字族的粗体与斜体文件原样使用，不再叠加合成描边或倾斜；字族列表里的第二个字体负责第一个缺的字，例如中英混排）、带 `:first`、`:left`、`:right` 的 `@page`、具名页面（`page: chap`）与六个页边距盒（`counter(page)`、`counter(pages)`）；四种组合符、`:root`、`:first-child`、`:last-child`、`:only-child`、`:nth-child()`、`:nth-last-child()`、`:not()`、`::marker`、`::before`、`::after`；`!important` 层叠，`inherit`、`initial`、`unset` 继承；带回退值的 `var()`、`calc()`；颜色可写 `#hex`、颜色名、`rgb()` / `rgba()`、`hsl()` / `hsla()` 以及 CSS Color 4 的 `rgb(15 118 110 / 20%)`；任意角度的多段 `linear-gradient()` 与 `radial-gradient()`（圆或椭圆、四种尺寸关键字、`at` 位置）都是 PDF 原生着色；`background-image: url(...)` 配合 `background-size`（`cover`、`contain`、长度）、`background-position`、`background-repeat`；`box-shadow`（外阴影与内阴影，模糊是软蒙版下的原生平滑着色）；`opacity` 作用于元素及其全部内容；`text-indent`（首行缩进 2em，或悬挂缩进 -1.5em）；四角各自的圆角（`50%` 即圆）与四边各自的边框（12 个 `border-top-width` … `border-left-color` 分写属性；不同颜色的边沿圆角按斜接线分开）、负外边距、`display: flex` 与 `grid`（同行等高）；`position: relative` 与 `absolute` 加 `z-index`（小于 0 画在正文之下，0 及以上按顺序画在最上面）；`float` 与 `clear`（正文绕排浮动块）；多栏（`column-count`、`column-width`、`column-gap`、`column-rule`、`column-span: all`，各栏均衡，超过一页时逐页排满）；`overflow: hidden`（把里面的一切裁进内边距框的圆角，跨页也一样）、表格、列表与分页控制；样式表有 `@page` 规则时页面归样式表，内置页眉页脚只在 frontmatter 要求时才画。类名对引擎没有任何含义：把书稿和样式表里的每个类名都改掉，PDF 逐字节不变。`::: svg` 图解会取样式表的 `var(--x)`、所在元素的 `color`（作 `currentColor`）以及 `.class` 规则（`fill`、`stroke`、`font-size` 等），并支持 `<radialGradient>` 与 `<linearGradient>`；属性名不区分大小写（HTML 序列化器写出的 `viewbox`、`refx`、`markerwidth` 与 `viewBox`、`refX`、`markerWidth` 等价）。亚马逊 KDP 平装书只差一份样式表：`@page { size: 6in 9in }`，在 `@page :left` / `@page :right` 里给装订侧留出镜像边距（版心取两者中较窄的宽度）。[examples/print-css.md](examples/print-css.md) 配合 [examples/print-css.css](examples/print-css.css) 演示了这些用法；没有样式表的书排版与以前完全相同。
 
+## EPUB 3.3
+
+同一本书排一次版，也能直出可重排的 EPUB 3.3，供 Kindle（KDP）、Apple Books、Kobo、Google Play 图书、微信读书和 Calibre 使用：`-o book.epub`（或 `--format epub`）。OCF 容器、ZIP 与 Deflate 都由引擎自己写（`src/apress_epub.c` 配合 `src/apress_deflate.c`）：`mimetype` 居首且不压缩；`content.opf`（标识符、书名、BCP 47 语言、作者、出版者、版权、简介、日期、`dcterms:modified`、两种写法的封面声明，以及只在含 SVG 的章节上标注的 `properties="svg"`）、`nav.xhtml`、`toc.ncx`；每章一个 XHTML5 文档（遇到顶层 `#` 标题、`::: section`、`::: banner` 与分页符时分章）。每个 `#id` 链接都改写到它所在的章节与锚点，id 一律是合法的 NCName（不含中文与全角标点，如 `# 为什么？` 的 id 是 `id-为什么`）且同一文档内不重复，脚注是 EPUB 3 弹出式注释，代码保留语法着色，图表与 TeX 公式由 PDF 同一份显示列表直接画成内联 SVG（行内公式以 em 计、跟随文字颜色）；书里的 `::: svg` 被整理成良构 XML（恢复 SVG 的大小写拼写，去掉脚本）。书的打印样式表作为 `author.css` 一并带上（去掉 `@page`、`@font-face` 与一切本机路径，图片打包进去，保留 `@media (prefers-color-scheme: dark)` 等特性查询），EPUB 因而与 PDF 观感一致；浅色主题的样式表若没有自己的夜间规则，末尾会自动补一段夜间模式（整页反色并保持色相，图片还原），封面文档只链接 `book.css`；`book.css` 承载主题。封面取 frontmatter 的 `cover_image:`，否则把 `::: cover`（或样式表的满版首页）按 144 dpi 绘成图片。`--embed-fonts` 嵌入字体子集；默认使用阅读器自己的字体。`identifier:`、`publisher:`、`rights:`、`description:` 填写元数据。`--deterministic` 下每次输出逐字节相同，GCC 与 Clang 构建也相同；1.1 的 PDF 与 1.0 逐字节一致。`test/epub_audit.py` 只用标准库逐项校验样书的每个 EPUB。
+
 ## 嵌入
 
 ```c
@@ -111,6 +117,7 @@ apress_doc *d = apress_open_file("book.md", &o, err, sizeof err);
 if (!d) { fprintf(stderr, "%s\n", err); return 1; }
 printf("%d pages\n", apress_page_count(d));
 apress_write_pdf(d, "book.pdf");               /* 或 apress_build_pdf：PDF 字节留在内存 */
+apress_write_epub(d, NULL, "book.epub");       /* 1.1：或 apress_build_epub；apress_epub_opts 控制字体、封面与元数据 */
 uint8_t *png; size_t n;
 apress_render_png(d, 0, 144, &png, &n);         /* 或 apress_render_rgba、apress_render_sink */
 apress_free(png);

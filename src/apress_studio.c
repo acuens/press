@@ -196,8 +196,10 @@ APRESS_COLD static uint8_t *draw_page(int p, float scale, int *ow, int *oh) {
     uint8_t *px;
     uint32_t bg;
     apress_page_size(S.doc, p, &pw, &ph);
-    w = (int)(pw * scale + 0.5f);
-    h = (int)(ph * scale + 0.5f);
+    w = (int)(pw * scale); /* as apress_render_rgba: every pixel inside the page */
+    h = (int)(ph * scale);
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
     if (w < 1 || h < 1 || (size_t)w * (size_t)h > ((size_t)64 << 20)) return NULL;
     px = (uint8_t *)malloc((size_t)w * (size_t)h * 4);
     if (!px) return NULL;

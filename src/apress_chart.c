@@ -61,6 +61,8 @@ APRESS_COLD static uint32_t parse_color(const apress_doc *d, const char *s, int 
     return t->ink;
 }
 
+APRESS_COLD uint32_t apress_svg_color(const apress_doc *d, const char *s, int n, int *ok) { return parse_color(d, s, n, ok); }
+
 APRESS_COLD static uint32_t with_alpha(uint32_t c, float a) {
     float al = (float)(c & 255) * (a < 0 ? 0 : a > 1 ? 1 : a);
     return (c & 0xFFFFFF00u) | (uint32_t)(al + 0.5f);

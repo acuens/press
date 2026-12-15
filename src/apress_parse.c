@@ -483,13 +483,14 @@ APRESS_COLD static int frontmatter(pstate *P, pline *lines, int n) {
     return 0;
 }
 
-/* the frontmatter's keys: 33 strings (12, then the design tokens of R3 and R4, the emoji font and style sheets of R5),
- * then three switches */
+/* the frontmatter's keys: 38 strings (12, then the design tokens of R3 and R4, the emoji font and style sheets of R5, the
+ * publishing metadata of 1.1's EPUB), then three switches */
 static const char FM_KEYS[] = " title subtitle author date page margin theme header footer font mono lang primary accent page_bg card_bg "
                               "ink ink2 line code_theme heading_style table_style figure_frame toc_depth toc_style strong_mark "
-                              "font_synthesis font_size line_height density toc_subtitle emoji_font style toc number_headings equation_numbers ";
-#define FM_STRINGS 33
-static const unsigned short FM_OFF[36] = {
+                              "font_synthesis font_size line_height density toc_subtitle emoji_font style identifier publisher rights description "
+                              "cover_image toc number_headings equation_numbers ";
+#define FM_STRINGS 38
+static const unsigned short FM_OFF[41] = {
     offsetof(apress_meta, title),       offsetof(apress_meta, subtitle),      offsetof(apress_meta, author),
     offsetof(apress_meta, date),        offsetof(apress_meta, page),          offsetof(apress_meta, margin),
     offsetof(apress_meta, theme),       offsetof(apress_meta, header),        offsetof(apress_meta, footer),
@@ -500,7 +501,9 @@ static const unsigned short FM_OFF[36] = {
     offsetof(apress_meta, table_style), offsetof(apress_meta, figure_frame),  offsetof(apress_meta, toc_depth),
     offsetof(apress_meta, toc_style),   offsetof(apress_meta, strong_mark),   offsetof(apress_meta, font_synthesis),
     offsetof(apress_meta, font_size),   offsetof(apress_meta, line_height),   offsetof(apress_meta, density),
-    offsetof(apress_meta, toc_subtitle), offsetof(apress_meta, emoji_font), offsetof(apress_meta, style), offsetof(apress_meta, toc),
+    offsetof(apress_meta, toc_subtitle), offsetof(apress_meta, emoji_font), offsetof(apress_meta, style), offsetof(apress_meta, identifier),
+    offsetof(apress_meta, publisher),   offsetof(apress_meta, rights),        offsetof(apress_meta, description),
+    offsetof(apress_meta, cover_image), offsetof(apress_meta, toc),
     offsetof(apress_meta, number_headings), offsetof(apress_meta, equation_numbers)};
 
 APRESS_COLD static void frontmatter_keys(pstate *P, pline *lines, int end) {

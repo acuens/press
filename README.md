@@ -2,9 +2,9 @@
 
 [中文](README_CN.md)
 
-Books written in plain text, published as true vector PDF 1.7 in pure C99, from scratch: no
-browser, no TeX, no FreeType, no HarfBuzz, no zlib, no libpng, no PDF library, no C++, not even
-libm. A Markdown+ manuscript a person or an agent can write becomes a book with a cover, a
+Books written in plain text, published as true vector PDF 1.7 and (1.1) reflowable EPUB 3.3 in
+pure C99, from scratch: no browser, no TeX, no FreeType, no HarfBuzz, no zlib, no libpng, no PDF
+or ZIP or XML library, no C++, not even libm. A Markdown+ manuscript a person or an agent can write becomes a book with a cover, a
 table of contents, numbered headings, cards and callouts, columns, long tables that repeat
 their header on every page, code, TeX formulas, charts and vector diagrams, in milliseconds.
 A book can also bring a standard print style sheet: the pages come out as a browser prints
@@ -12,9 +12,9 @@ them, with no class name meaning anything to the engine.
 
 Three things share one engine:
 
-- **`acuens-press`**, a headless publishing command (at most 360 KB; 380 KB with Clang): `build` a PDF, `render`
-  pages as PNG, `inspect` a book, all with JSON reports for tools and agents.
-- **`acuens-press-studio`**, a native 60 fps desk (at most 480 KB; 510 KB with Clang) drawn by
+- **`acuens-press`**, a headless publishing command (at most 415 KB; 435 KB with Clang): `build` a PDF or an
+  EPUB, `render` pages as PNG, `inspect` a book, all with JSON reports for tools and agents.
+- **`acuens-press-studio`**, a native 60 fps desk (at most 535 KB; 565 KB with Clang) drawn by
   [Acuens UI 1.0.0](https://github.com/acuens/ui), pinned in `deps.lock`: the contents on the
   left, the pages in the middle, laid out again the moment the manuscript is saved.
 - **`libacuens_press.a`**, the engine as a static library (`include/acuens_press.h`), and its
@@ -86,6 +86,8 @@ acuens-press build book.md -o book.pdf                    # --theme paper|print|
 acuens-press build book.md -o book.pdf --deterministic --json
 acuens-press build book.md -o book.pdf --style print.css      # a print style sheet (also style: in the frontmatter)
 acuens-press build book.md -o book.pdf --font body.ttf --mono mono.ttf --emoji-font emoji.ttf --no-system-fonts
+acuens-press build book.md -o book.epub                   # EPUB 3.3 (or --format epub); --embed-fonts, --no-cover
+acuens-press build book.md -o book.epub --identifier urn:isbn:9780000000002 --publisher "Acuens" --json
 acuens-press render book.md -o pages/ --dpi 150 --pages 1-3
 acuens-press inspect book.md --json                       # pages, fonts, contents, warnings
 acuens-press --selftest
@@ -210,6 +212,30 @@ gutter in `@page :left` / `@page :right` (the text as wide as the narrower of th
 [examples/print-css.css](examples/print-css.css) shows it; a book without a style sheet is laid
 out exactly as before.
 
+## EPUB 3.3
+
+The same book, laid out once, also comes out as a reflowable EPUB 3.3 for Kindle (KDP), Apple
+Books, Kobo, Google Play Books, WeChat Read and Calibre: `-o book.epub` (or `--format epub`).
+The OCF container, its ZIP and its Deflate are the engine's own (`src/apress_epub.c` with
+`src/apress_deflate.c`): the `mimetype` first and stored, `content.opf` (identifier, title, BCP 47
+language, creator, publisher, rights, description, date, `dcterms:modified`, the cover both ways,
+`properties="svg"` exactly where a chapter draws), `nav.xhtml` and `toc.ncx`, one XHTML5 document
+per chapter (a new one at each `#` heading, `::: section`, `::: banner` and page break). Every
+`#id` link goes to its chapter and anchor, ids are valid NCNames (no CJK or fullwidth punctuation)
+and never twice in a document,
+footnotes are EPUB 3 pop-up notes, code keeps its colours, and charts and TeX are inline SVG drawn
+from the PDF's own display list (formulas in ems of the text, in its colour); a book's `::: svg`
+becomes well-formed XML (SVG's own spelling of names, no script). A book's print style sheet comes
+along as `author.css` without `@page`, `@font-face` or a host path, its pictures bundled, its
+`@media (prefers-color-scheme: dark)` and other feature queries kept, so the EPUB looks as the PDF
+does; a light book's sheets without a night of their own get one (the page inverted with its hues
+kept, pictures as they are); `book.css` carries the theme. The cover is `cover_image:` in the
+frontmatter, or a `::: cover` (or a sheet's full-bleed first page) drawn at 144 dpi.
+`--embed-fonts` embeds subsets of the book's fonts; by default readers use their own.
+`identifier:`, `publisher:`, `rights:` and `description:` fill the metadata. `--deterministic`
+gives the same bytes every time, with GCC and with Clang, and the PDF of 1.1 is 1.0's to the byte.
+`test/epub_audit.py` checks every EPUB of the samples with the standard library alone.
+
 ## Embedding
 
 ```c
@@ -222,6 +248,7 @@ apress_doc *d = apress_open_file("book.md", &o, err, sizeof err);
 if (!d) { fprintf(stderr, "%s\n", err); return 1; }
 printf("%d pages\n", apress_page_count(d));
 apress_write_pdf(d, "book.pdf");               /* or apress_build_pdf: the bytes in memory */
+apress_write_epub(d, NULL, "book.epub");       /* 1.1: or apress_build_epub; apress_epub_opts for fonts, cover, metadata */
 uint8_t *png; size_t n;
 apress_render_png(d, 0, 144, &png, &n);         /* or apress_render_rgba, or apress_render_sink */
 apress_free(png);

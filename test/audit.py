@@ -59,10 +59,10 @@ def code_only(text):
 
 LAYOUT = ["include/apress_pdf.h", "include/acuens_press.h", "src/apress_internal.h", "src/apress_core.h", "src/apress_deflate.c",
           "src/apress_ttf_subset.c", "src/apress_pdf.c", "src/apress_parse.c", "src/apress_math.c", "src/apress_chart.c",
-          "src/apress_flow.c", "src/apress_render.c", "src/apress_os.c", "src/apress_cli.c", "src/apress_studio.c",
+          "src/apress_flow.c", "src/apress_render.c", "src/apress_epub.c", "src/apress_os.c", "src/apress_cli.c", "src/apress_studio.c",
           "examples/showcase.md", "examples/design.md", "examples/editorial.md", "examples/print-css.md", "examples/print-css.css",
-          "src/apress_css.c", "test/test_r5.h", "test/test_r6.h", "test/test_r7.h", "test/test_press.c", "test/test_font.h", "examples/print-css-rings.png",
-          "test/pdf_seam_test.c", "test/embed_test.c", "test/pdf_audit.py", "test/audit.py", "deps.lock", "build.sh", "CHANGELOG.md",
+          "src/apress_css.c", "test/test_r5.h", "test/test_r6.h", "test/test_r7.h", "test/test_epub.h", "test/test_press.c", "test/test_font.h", "examples/print-css-rings.png",
+          "test/pdf_seam_test.c", "test/embed_test.c", "test/pdf_audit.py", "test/epub_audit.py", "test/audit.py", "deps.lock", "build.sh", "CHANGELOG.md",
           "docs/ARCHITECTURE.md", "README.md", "README_CN.md", "AGENTS.md", "skills/acuens-press/SKILL.md", ".github/workflows/ci.yml",
           ".github/workflows/release.yml", "LICENSE", ".gitignore", ".gitattributes"]
 # the PDF boundary: these build and link alone; they may use apress_core.h and apress_pdf.h only
@@ -82,6 +82,7 @@ LIBM = re.compile(r"(?<![\w.>])(?:sqrt|sqrtf|sin|sinf|cos|cosf|tan|tanf|atan|ata
 STD = {"stddef.h", "stdint.h", "stdlib.h", "string.h", "stdio.h", "stdarg.h"}
 ALLOWED = {
     "src/apress_pdf.c": {"windows.h", "time.h"},
+    "src/apress_epub.c": {"time.h"},
     "src/apress_os.c": {"windows.h", "psapi.h", "dirent.h", "fcntl.h", "sys/mman.h", "sys/resource.h", "sys/stat.h", "time.h",
                         "unistd.h"},
     "src/apress_cli.c": {"windows.h"},
@@ -146,7 +147,8 @@ def audit_source(root, deps_dir=None):
         t = read(root, h)
         check(includes(t) == ["stddef.h", "stdint.h"], f"{h} includes only stddef.h and stdint.h: {includes(t)}")
         check(re.search(r"windows\.h|HWND|pthread|X11|Cocoa|aui_", t) is None, f"{h}: no platform or UI type")
-    check('#define APRESS_VERSION "1.0.0"' in read(root, "include/acuens_press.h"), "APRESS_VERSION 1.0.0")
+    check('#define APRESS_VERSION "1.1.0"' in read(root, "include/acuens_press.h"), "APRESS_VERSION 1.1.0")
+    check('#define APRESS_PDF_CREATOR "acuens-press 1.0.0"' in read(root, "src/apress_internal.h"), "the PDF's /Creator: the layout's 1.0.0")
     check('#define APRESS_PDF_VERSION "1.0.0"' in read(root, "include/apress_pdf.h"), "APRESS_PDF_VERSION 1.0.0")
     # the boundary
     for p in BOUNDARY:
@@ -190,8 +192,8 @@ def audit_source(root, deps_dir=None):
         check(GNU.search(t) is None, f"{name}: _GNU_SOURCE")
         check(re.search(r"(?<![\w-])-lm\b", t) is None, f"{name}: no -lm")
     check("WARN=(-std=c99 -O2 -Wall -Wextra -Wpedantic -Werror" in build, "build.sh: -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror")
-    for gate in ("CLI_MAX=375000", "CLI_MAX_CLANG=395000", "STUDIO_MAX=495000", "STUDIO_MAX_CLANG=525000", "GLIBC_MAX=2.34", "MACOS_MIN=12.0",
-                 "BENCH_MS=70", "BENCH_MIB=16"):
+    for gate in ("CLI_MAX=415000", "CLI_MAX_CLANG=435000", "STUDIO_MAX=535000", "STUDIO_MAX_CLANG=565000", "GLIBC_MAX=2.34", "MACOS_MIN=12.0",
+                 "BENCH_MS=70", "BENCH_MIB=16", "BENCH_EPUB_MS=25"):
         check(gate in build, f"build.sh: {gate}")
     check("float-cast-overflow" in build and "-fsanitize=address,undefined" in build, "build.sh: ASan + UBSan with float-cast-overflow")
     check(re.search(r'"\$ar"\s+\w*D', build) is None, "build.sh: ar without the D modifier (the BSD ar of macOS refuses it)")
@@ -702,8 +704,8 @@ def main():
     ap.add_argument("--png")
     ap.add_argument("--binaries")
     ap.add_argument("--os")
-    ap.add_argument("--cli-max", type=int, default=375000)
-    ap.add_argument("--studio-max", type=int, default=495000)
+    ap.add_argument("--cli-max", type=int, default=415000)
+    ap.add_argument("--studio-max", type=int, default=535000)
     ap.add_argument("--glibc-max", default="2.34")
     ap.add_argument("--macos-min", default="12.0")
     a = ap.parse_args()

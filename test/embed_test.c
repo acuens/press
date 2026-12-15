@@ -51,8 +51,9 @@ int main(int argc, char **argv) {
     char err[512], path[600];
     apress_doc *d;
     apress_stats st;
-    uint8_t *pdf = NULL, *px = NULL, *png = NULL;
-    size_t npdf = 0, npng = 0;
+    uint8_t *pdf = NULL, *px = NULL, *png = NULL, *epub = NULL;
+    size_t npdf = 0, npng = 0, nepub = 0;
+    apress_epub_opts eo;
     int w = 0, h = 0, i;
     counts c;
     apress_sink sink;
@@ -89,11 +90,21 @@ int main(int argc, char **argv) {
     sink.clip = c_clip;
     check(!apress_render_sink(d, st.pages > 2 ? 2 : 0, 1.0f, &sink) && c.fills > 10 && c.rects >= 1, "a page through a sink");
     check(apress_render_sink(d, st.pages, 1.0f, &sink) != 0, "a page past the end is refused");
+    /* 1.1: the same book as EPUB 3.3 (a zeroed apress_epub_opts: every default; NULL as well) */
+    memset(&eo, 0, sizeof eo);
+    eo.no_cover = 1;
+    check(!apress_build_epub(d, &eo, &epub, &nepub) && nepub > 1000 && !memcmp(epub, "PK\x03\x04", 4) && !memcmp(epub + 30, "mimetype", 8) &&
+              !memcmp(epub + 38, "application/epub+zip", 20),
+          "the EPUB in memory: the mimetype first, stored");
+    apress_free(epub);
+    epub = NULL;
+    npng = nepub; /* (its size, printed below) */
+    check(apress_build_epub(NULL, NULL, &epub, &nepub) != 0 && !epub && apress_build_epub(d, NULL, NULL, &nepub) != 0, "an EPUB of nothing is refused");
     apress_free(pdf);
     apress_free(px);
     apress_free(png);
-    printf("embed_test: %s: %d pages, %d contents entries, %d fonts, PDF %lu B, page 1 %d x %d px, sink: %d fills %d strokes %d rects\n",
-           argv[1], st.pages, apress_toc_count(d), apress_font_count(d), (unsigned long)npdf, w, h, c.fills, c.strokes, c.rects);
+    printf("embed_test: %s: %d pages, %d contents entries, %d fonts, PDF %lu B, EPUB %lu B, page 1 %d x %d px, sink: %d fills %d strokes %d rects\n",
+           argv[1], st.pages, apress_toc_count(d), apress_font_count(d), (unsigned long)npdf, (unsigned long)npng, w, h, c.fills, c.strokes, c.rects);
     apress_close(d);
     {
         static const char md[] = "# 嵌入 Embedded\n\nfrom memory\n";
