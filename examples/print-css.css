@@ -1,0 +1,186 @@
+/* print-css.css - the style sheet of print-css.md: standard print CSS, read by acuens/press as a browser prints it.
+   Its class names mean nothing to the engine: rename any of them in both files and the PDF is the same to the byte. */
+@charset "utf-8";
+
+:root {
+  --ink: #162436;
+  --muted: #5A6B7C;
+  --brand: #0F766E;
+  --accent: #C2410C;
+  --line: #DCE3EB;
+  --paper: #F8FAFC;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 20mm 18mm 20mm 18mm;
+  @top-left {
+    content: "Print CSS \00B7  acuens/press";
+    font-size: 8pt;
+    color: #7B8A9A;
+    border-bottom: 0.45pt solid var(--line);
+    padding-bottom: 2mm;
+    vertical-align: bottom;
+  }
+  @top-right {
+    content: "";
+    font-size: 8pt;
+    color: var(--muted);
+    border-bottom: 0.45pt solid var(--line);
+    padding-bottom: 2mm;
+    vertical-align: bottom;
+  }
+  @bottom-center {
+    content: "\2014  " counter(page) " / " counter(pages) "  \2014";
+    font-size: 8.5pt;
+    color: #64748B;
+    font-variant-numeric: tabular-nums;
+  }
+}
+@page cover { margin: 0; @top-left { content: none; border: none; } @top-right { content: none; border: none; } @bottom-center { content: none; } }
+@page ch1 { @top-right { content: "第 1 章 \00B7  标准 CSS"; } }
+
+@media screen { body { background: #000000; } }
+@media print { body { color: var(--ink); } }
+
+body { font-size: 10pt; line-height: 1.6; }
+
+.cover {
+  page: cover;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 297mm;
+  padding: 26mm 22mm;
+  box-sizing: border-box;
+  color: #E2E8F0;
+  background: linear-gradient(155deg, #0D1B2A 0%, #16283E 48%, #102A3A 100%);
+}
+.cover h1 { font-size: 30pt; color: #FFFFFF; margin: 4mm 0; }
+.kicker { color: #F59E0B; letter-spacing: 2pt; text-transform: uppercase; font-size: 9pt; }
+.tags { display: flex; flex-wrap: wrap; gap: 3mm; }
+.tag {
+  display: inline-block;
+  padding: 1mm 3mm;
+  border: 0.6pt solid rgba(255, 255, 255, 0.25);
+  border-radius: 4pt;
+  background: rgba(255, 255, 255, 0.06);
+  color: #5EEAD4;
+}
+
+.chapter { page: ch1; break-before: page; }
+.chapter-head {
+  border-radius: 10px;
+  padding: 7mm 8mm;
+  background: linear-gradient(135deg, #162436 0%, #1E3A52 100%);
+  color: #CBD5E1;
+}
+.chapter-head h2 { color: #FFFFFF; font-size: 20pt; margin: 0; border: none; padding: 0; }
+
+h2 { color: var(--ink); border-left: 4px solid var(--brand); padding-left: calc(3mm + 1pt); margin: 7mm 0 3mm 0; }
+h3 { color: var(--brand); margin: 5mm 0 2mm 0; }
+
+.hl { background: linear-gradient(transparent 70%, rgba(194, 65, 12, 0.16) 70%); }
+.callout {
+  border-left: 4px solid var(--brand);
+  border-radius: 0 8px 8px 0;
+  background: #F0FDFA;
+  padding: 3mm 4mm;
+  margin: 4mm 0;
+  break-inside: avoid;
+}
+.callout::before { content: "提示  "; color: var(--brand); font-weight: bold; }
+
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4mm; margin: 4mm 0; }
+.card {
+  border: 1px solid #CBD5E1;
+  border-radius: 8px 8px 2px 2px;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2.5mm 4mm;
+  color: #FFFFFF;
+  background: linear-gradient(90deg, #0F766E, #0D9488);
+}
+.card + .card .card-head { background: linear-gradient(90deg, #1E3A8A, #1D4ED8); }
+.card-body { padding: 3mm 4mm; }
+.badge { font-size: 8pt; padding: 0 2mm; border-radius: 9px; background: rgba(255, 255, 255, 0.2); }
+
+ul.steps li::marker { color: var(--accent); }
+ul.steps li:nth-child(even) { color: var(--muted); }
+ul.steps li:last-child { font-weight: bold; }
+
+table.data { width: 100%; margin: 4mm 0; font-size: 9pt; }
+table.data thead th { background: var(--ink); color: #FFFFFF; text-align: left; padding: 2mm 2.6mm; }
+table.data tbody td { padding: 1.8mm 2.6mm; border-bottom: 0.5pt solid var(--line); vertical-align: top; }
+table.data tbody tr:nth-child(even) { background: var(--paper); }
+table.data .num { text-align: right; white-space: nowrap; }
+
+.summary {
+  border: 1px solid #CBD5E1;
+  border-top: 3px solid var(--ink);
+  border-radius: 6px;
+  padding: 4mm 5mm;
+  background: linear-gradient(180deg, #F8FAFC 0%, #F1F5F9 100%);
+  break-inside: avoid;
+}
+.summary .grid { margin: 0; }
+.ok { color: #0F766E; font-weight: bold; }
+.no { color: #B91C1C; font-weight: bold; }
+
+.figure-tint { --brand: #C2410C; color: #334155; }
+.node { fill: var(--brand); stroke: currentColor; stroke-width: 1.2; }
+.lbl { fill: #FFFFFF; font-size: 9px; font-weight: bold; }
+figcaption { color: var(--muted); }
+
+/* R6: the rest of print CSS */
+@page ch2 { @top-right { content: "第 2 章 \00B7  完整的印刷 CSS"; } }
+.chapter2 { page: ch2; break-before: page; }
+.orbs { display: flex; gap: 6mm; margin: 4mm 0; }
+.orb {
+  flex: 1;
+  height: 30mm;
+  border-radius: 6mm;
+  background: radial-gradient(circle at 30% 30%, #FDE68A 0%, #F59E0B 45%, #9A3412 100%);
+  box-shadow: 0 3pt 8pt rgba(15, 23, 42, 0.25);
+  display: flex;
+  align-items: flex-end;
+  padding: 2mm 3mm;
+  box-sizing: border-box;
+}
+.orb-ellipse { background: radial-gradient(ellipse farthest-corner at 50% 40%, hsl(174, 78%, 46%) 0%, hsla(174, 78%, 26%, 0.9) 60%, #0B3B37 100%); }
+.orb-ring { background: #F0FDFA url("print-css-rings.png") center / 12mm 12mm repeat; border: 1px solid #99F6E4; box-shadow: inset 0 0 6pt rgba(15, 118, 110, 0.35); }
+.orb-label { color: #FFFFFF; font-size: 8pt; font-weight: bold; }
+.orb-ring .orb-label { color: #0F766E; }
+.lift { padding: 3mm 4mm; border-radius: 6px; background: #FFFFFF; box-shadow: 0 4pt 10pt rgba(0, 0, 0, 0.18); margin: 5mm 0; }
+.hsl { color: hsl(174 78% 26%); font-weight: bold; }
+.rgba { color: rgb(15 118 110 / 60%); font-weight: bold; }
+.float-note { float: left; width: 52mm; margin: 1mm 4mm 2mm 0; padding: 3mm; border-radius: 4px; background: #FFF7ED; border: 1px solid #FED7AA; font-size: 9pt; }
+.indent { text-indent: 2em; }
+.cleared { clear: both; color: var(--muted); }
+.stage { position: relative; opacity: 0.92; padding: 6mm 5mm 5mm 5mm; border-radius: 8px; background: #F1F5F9; border: 1px solid #CBD5E1; margin: 4mm 0; }
+.stamp { position: absolute; top: -3mm; right: 4mm; z-index: 10; padding: 1mm 3mm; border-radius: 9px; background: #C2410C; color: #FFFFFF; font-size: 8pt; font-weight: bold; }
+.ring { position: absolute; top: 2mm; left: 60%; width: 24mm; height: 24mm; z-index: -1; border-radius: 12mm; border: 2pt solid rgba(194, 65, 12, 0.2); color: rgba(194, 65, 12, 0.3); text-align: center; padding-top: 8mm; box-sizing: border-box; }
+.twocol { column-count: 2; column-gap: 6mm; column-rule: 0.5pt solid #CBD5E1; margin: 4mm 0; }
+.span-all { column-span: all; margin-top: 0; }
+
+/* R7: the pieces of commercial print: a boarding pass (a grid clipped round its corners, a banner pulled up by a negative
+   margin, a soft shadow), a card of sides of their own colours (mitered round the corners), cards in columns, contents
+   rows that are links, a link of a class */
+@page ch3 { @top-right { content: "第 3 章 \00B7  商业排版"; } }
+.chapter3 { page: ch3; break-before: page; }
+.pass { display: grid; grid-template-columns: 2fr 1fr; border: 1pt solid #0F172A; border-radius: 10pt; overflow: hidden; margin: 5mm 0; box-shadow: 0 8pt 20pt rgba(15, 23, 42, 0.25); }
+.pass-main { background: #E0F2FE; padding: 10pt 12pt; }
+.pass-stub { background: #0EA5E9; color: #FFFFFF; padding: 10pt 12pt; }
+.stub-top { background: #0369A1; margin: -10pt -12pt 8pt -12pt; padding: 6pt 12pt; font-weight: 700; }
+.hud { border: 0.8pt solid #CBD5E1; border-top: 3pt solid #EC4899; border-left-width: 4pt; border-left-color: #38BDF8; border-radius: 8pt; padding: 3mm 4mm; margin: 4mm 0; }
+.cards3 { column-count: 3; column-gap: 4mm; background: #0F172A; padding: 4mm; border-radius: 6pt; margin: 4mm 0; }
+.mini { background: #FFFFFF; border: 1pt solid #CBD5E1; color: #0F172A; padding: 3mm; margin-bottom: 3mm; border-radius: 4pt; }
+a.toc-row { display: flex; text-decoration: none; color: var(--ink); border-bottom: 0.5pt dotted #94A3B8; padding: 1.5mm 0; }
+.toc-num { width: 22mm; color: var(--brand); }
+.toc-name { flex: 1; }
+.back { background: #FDE68A; border-radius: 4pt; padding: 0 2pt; }
