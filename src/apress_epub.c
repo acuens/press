@@ -1981,7 +1981,7 @@ APRESS_COLD int apress_build_epub(apress_doc *d, const apress_epub_opts *opts, u
         static const char FIX[] = "nav\0nav.xhtml\0application/xhtml+xml\0 properties=\"nav\"\0ncx\0toc.ncx\0application/x-dtbncx+xml\0\0css-book\0"
                                   "styles/book.css\0text/css\0\0css-author\0styles/author.css\0text/css\0\0css-fonts\0styles/fonts.css\0text/css\0\0cover\0"
                                   "text/cover.xhtml\0application/xhtml+xml\0"; /* id, href, media type, properties of each */
-        const char *nm = i >= 0 ? e->z[i].name : "", *base = i >= 0 ? strrchr(nm, '/') + 1 : "";
+        const char *nm = i >= 0 ? e->z[i].name : "", *sl = strrchr(nm, '/'), *base = sl ? sl + 1 : nm; /* "mimetype": no '/' */
         if (i < 0 && (i == -3 ? sheets & 2 : i == -2 ? sheets & 4 : i == -1 ? e->cover : 1)) {
             const char *r = nth(FIX, (i + 6) * 4), *h = nth(r, 1), *mt = nth(h, 1);
             xf(&man, "<item id=\"%s\" href=\"%s\" media-type=\"%s\"%s/>\n", r, h, mt, nth(mt, 1));

@@ -147,7 +147,7 @@ def audit_source(root, deps_dir=None):
         t = read(root, h)
         check(includes(t) == ["stddef.h", "stdint.h"], f"{h} includes only stddef.h and stdint.h: {includes(t)}")
         check(re.search(r"windows\.h|HWND|pthread|X11|Cocoa|aui_", t) is None, f"{h}: no platform or UI type")
-    check('#define APRESS_VERSION "1.1.0"' in read(root, "include/acuens_press.h"), "APRESS_VERSION 1.1.0")
+    check('#define APRESS_VERSION "1.1.1"' in read(root, "include/acuens_press.h"), "APRESS_VERSION 1.1.1")
     check('#define APRESS_PDF_CREATOR "acuens-press 1.0.0"' in read(root, "src/apress_internal.h"), "the PDF's /Creator: the layout's 1.0.0")
     check('#define APRESS_PDF_VERSION "1.0.0"' in read(root, "include/apress_pdf.h"), "APRESS_PDF_VERSION 1.0.0")
     # the boundary

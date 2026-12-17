@@ -2,6 +2,12 @@
 
 All notable user-facing changes to this project are documented here.
 
+## v1.1.1
+
+- **EPUB**: the package's manifest no longer adds one to a null pointer for the `mimetype` entry, the one name without a
+  `/` (undefined behaviour in C99, reported by Clang's UBSan on every EPUB). No output changed but the version: PDFs are
+  1.0.0's to the byte, and an EPUB differs from 1.1.0's only in its generator, `acuens-press 1.1.1`.
+
 ## v1.1.0
 
 - **EPUB 3.3 from the same book** (`src/apress_epub.c`, pure C99, no ZIP or XML library): `acuens-press build book.md -o
