@@ -1447,51 +1447,52 @@ typedef struct lbound { /* the bottoms of the lines laid out by lay_into (a tabl
     int n, cap;
 } lbound;
 
-typedef struct lctx {
+typedef struct lctx { /* (what the layout reads most first: offsets of one byte) */
     apress_doc *d;
     float x, w;
-    int frames[AP_MAX_NEST], nframes;
     float size, lead;
     uint32_t color;
     int align;
     apress_box **out;
     int nout, cout;
-    int *outn;              /* the count of the list in use */
     float pending;          /* space before the next box */
     int page_before;
     int heading_seq;
-    int depth;
-    int in_columns;
+    int nframes;
     uint32_t bold;          /* the colour of bold text (0: the text's) */
     int mark;               /* strong_mark: a paragraph's bold underlaid */
     int banner;             /* inside a ::: banner: its headings white */
+    int in_columns;
+    /* the style sheets (R5) */
+    struct css_node *node;  /* the element whose blocks are being laid out (a built-in container's) */
+    struct css_node *inode; /* the element whose text is being laid out */
+    int nfl;
+    /* R6 */
+    float tr;               /* 1 - the opacity of what is laid out (the open elements' opacities multiplied) */
+    apress_abs *pabs;       /* elements on the page's box waiting for the next box */
+    const apress_block *self; /* the float or absolute element being laid out apart (not taken out of the flow again) */
+    int cbf;                /* the frame of the containing block of position: absolute (its index + 1; 0: the page) */
+    float neg;              /* R7: the most negative margin pending (CSS: the largest positive one plus it) */
+    struct {
+        float w, rem;       /* the width a float takes (margins in), the height it still goes down */
+        int side, id;       /* 1 left, 2 right; its order (those of an element: from its start) */
+    } fl[8];
+    int frames[AP_MAX_NEST];
+    int *outn;              /* the count of the list in use */
+    int depth;
     uint32_t goal_bar;      /* the bar of a banner's ::: goal */
     const char *banner_header; /* a banner's header="...": its chapter's running header */
     int in_dark_card;       /* inside a ::: card dark=true: its code on the card itself */
     int dark_card_headed;   /* ... a card with a title bar (and its badge): the code without a badge of its own */
     int into_role, line;    /* the role lay_into lays out in (ROLE_BODY), and its messages' line (a table's, else 0) */
     lbound *ends;           /* lay_into keeps its lines' bottoms here */
-    /* the style sheets (R5) */
-    struct css_node *node;  /* the element whose blocks are being laid out (a built-in container's) */
-    struct css_node *inode; /* the element whose text is being laid out */
     const char *pname;      /* the name of the page the boxes go on (CSS page:) */
     int list_start;         /* the number of a list's first item */
     const uint32_t *code_colors; /* a code block styled by the sheets: its tokens' colours and flags, size, leading, font */
     const uint8_t *code_flags;
     float code_size, code_lead;
     int code_role;
-    /* R6 */
-    float tr;               /* 1 - the opacity of what is laid out (the open elements' opacities multiplied) */
-    int cbf;                /* the frame of the containing block of position: absolute (its index + 1; 0: the page) */
-    const apress_block *self; /* the float or absolute element being laid out apart (not taken out of the flow again) */
-    struct {
-        float w, rem;       /* the width a float takes (margins in), the height it still goes down */
-        int side, id;       /* 1 left, 2 right; its order (those of an element: from its start) */
-    } fl[8];
-    int nfl;
-    apress_abs *pabs;       /* elements on the page's box waiting for the next box */
     const char *href;       /* R7: the link of the block whose frame is opened next (::: a href=...) */
-    float neg;              /* R7: the most negative margin pending (CSS: the largest positive one plus it) */
 } lctx;
 
 /* font_synthesis: none: bold set apart without a stroke, by a deeper ink: the primary when it is darker than the ink,
@@ -2405,15 +2406,8 @@ APRESS_COLD static void frame_colors(apress_doc *d, apress_frame *fr, const char
     (void)d;
 }
 
-/* a container's key=value words before its title ("value" quoted when it has spaces) */
-enum { DA_BG, DA_KICKER, DA_KICKERC, DA_GOAL, DA_HEAD, DA_BADGE, DA_BAR, DA_TOP, DA_BORDER, DA_ALIGN, DA_DARK, DA_ICON, DA_HEADER, DA_TOCTAG, DA_TOCTITLE,
-       DA_N };
-typedef struct dargs {
-    const char *v[DA_N], *rest; /* rest: the title after them */
-    int n[DA_N], nrest;
-} dargs;
-
-APRESS_COLD static void div_args(const char *s, int len, dargs *a) {
+/* a container's key=value words before its title (dargs: apress_internal.h; the EPUB reads them too) */
+APRESS_COLD void apress_div_args(const char *s, int len, dargs *a) {
     const char *e = s ? s + len : NULL, *k, *eq, *v, *ve; /* no arithmetic on NULL */
     int key;
     memset(a, 0, sizeof *a);
@@ -2734,7 +2728,7 @@ APRESS_COLD static void callout(lctx *L, const apress_block *b) {
     int f, tl, icon;
     dargs A;
     const char *title;
-    div_args(b->text, b->len, &A);
+    apress_div_args(b->text, b->len, &A);
     icon = !A.v[DA_ICON] || apress_word_index(" none false no off ", A.v[DA_ICON], A.n[DA_ICON], 1) < 0; /* icon=none: the title alone */
     title = A.nrest ? A.rest : apress_label(d, b->sub == DV_NOTE ? LB_NOTE : b->sub == DV_TIP ? LB_TIP : b->sub == DV_IMPORTANT ? LB_IMPORTANT
                                                : b->sub == DV_WARNING ? LB_WARNING : LB_CAUTION);
@@ -2783,7 +2777,7 @@ APRESS_COLD static void card(lctx *L, const apress_block *b) {
     dargs A;
     apress_ivec badge;
     memset(&badge, 0, sizeof badge);
-    div_args(b->text, b->len, &A);
+    apress_div_args(b->text, b->len, &A);
     if (A.v[DA_DARK] && apress_word_index(" true yes on 1 ", A.v[DA_DARK], A.n[DA_DARK], 1) >= 0) d->th = &d->dark_store;
     th = d->th;
     if (A.v[DA_HEAD]) nh = apress_colors(A.v[DA_HEAD], A.n[DA_HEAD], &head, &head2);
@@ -2873,7 +2867,7 @@ APRESS_COLD static void banner(lctx *L, const apress_block *b) {
     int f, banner0 = L->banner;
     const char *header0 = L->banner_header;
     dargs A;
-    div_args(b->text, b->len, &A);
+    apress_div_args(b->text, b->len, &A);
     space_before(L, CP(d->base * 1.2f, 0)); /* compact: nothing above it, at the head of its page */
     f = frame_open(L, FR_CARD, L->x, L->w, 0x162436FFu, 0, 0, 10, CP(pad, py), 1);
     if (f >= 0) frame_colors(d, &d->frames[f], A.v[DA_BG], A.n[DA_BG], GR_D, NULL, 0);
@@ -3082,7 +3076,7 @@ APRESS_COLD static void image_box(lctx *L, const apress_block *b, float maxw, ap
 
 /* a caption's own number: "图 1-1 ...", "图1 ...", "Figure 3.2 ...", "Fig. 3 ...": the length of the label (the word, its
  * number to the first space or wide character), else 0 */
-APRESS_COLD static int fig_label(const char *t, int n) {
+APRESS_COLD int apress_fig_label(const char *t, int n) {
     int k = n >= 3 && !memcmp(t, "\xE5\x9B\xBE", 3) ? 3 : n >= 7 && !memcmp(t, "Figure ", 7) ? 7 : n >= 5 && !memcmp(t, "Fig. ", 5) ? 5 : 0;
     if (!k) return 0;
     while (k < n && t[k] == ' ') k++;
@@ -3094,7 +3088,7 @@ APRESS_COLD static int fig_label(const char *t, int n) {
 APRESS_COLD static void caption(lctx *L, apress_ivec *v, float y, const char *text, int len, int number, float *h) {
     apress_doc *d = L->d;
     char lab[48];
-    int fl = fig_label(text, len), n;
+    int fl = apress_fig_label(text, len), n;
     float s, lw, tw, x, fa, fd;
     uint32_t ink = d->th->ink2, acc = d->th->accent;
     if (fl) { /* its own number: in the accent, no "图 N" before it */
@@ -3212,7 +3206,7 @@ APRESS_COLD static void columns(lctx *L, const apress_block *b) {
     const apress_block *c = b->child;
     int total = 0, per, k;
     dargs A;
-    div_args(b->text, b->len, &A);
+    apress_div_args(b->text, b->len, &A);
     for (; c; c = c->next) total++;
     if (total == 0) return;
     per = total > 6 ? 6 : total;
@@ -4306,7 +4300,7 @@ APRESS_COLD static void css_title(lctx *L, const apress_block *b, css_node *n) {
     apress_doc *d = L->d;
     dargs A;
     if (b->kind != BK_DIV || b->sub == DV_DIV || !b->text || !b->len) return;
-    div_args(b->text, b->len, &A);
+    apress_div_args(b->text, b->len, &A);
     if (A.nrest > 0) {
         css_node *t = css_new(d, "p", NULL, NULL, n, NULL, 1, 1);
         if (!t) return;
@@ -4908,7 +4902,7 @@ APRESS_COLD static void collect_headings(apress_doc *d, const apress_block *b, i
             dargs A;
             char t[512];
             int n;
-            div_args(b->text, b->len, &A);
+            apress_div_args(b->text, b->len, &A);
             if (A.v[DA_TOCTAG] || A.v[DA_TOCTITLE]) {
                 const apress_block *h = b->child;
                 while (h && h->kind != BK_HEADING) h = h->next;

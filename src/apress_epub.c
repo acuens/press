@@ -141,48 +141,45 @@ typedef struct aent { /* an anchor: as the book writes it, its chapter, its XML 
     int ch;
 } aent;
 
-typedef struct dargs { /* ::: name key=value ... title */
-    const char *v[15], *rest;
-    int n[15], nrest;
-} dargs;
-enum { DA_BG, DA_KICKER, DA_KICKERC, DA_GOAL, DA_HEAD, DA_BADGE, DA_BAR, DA_TOP, DA_BORDER, DA_ALIGN, DA_DARK };
-
-typedef struct ep {
-    apress_doc *d;
-    apress_epub_opts o;
-    apress_arena A;
+typedef struct ep { /* (what the writer reads most first: O is e itself, the rest at offsets of one byte) */
     apress_buf x;              /* the document being written */
-    int pass, ch, nch, err;
-    const apress_block **top;  /* the top-level blocks, their chapters (-1: left out) */
-    int *topch, ntop;
-    const apress_block *cover_blk;
-    int cover;                 /* 0 none, 1 page 0 drawn, 2 the frontmatter's cover_image */
-    uint8_t *cover_data;
-    size_t cover_size;
-    int cover_jpeg, navspine;
-    aent *an;                  /* anchors (the first of each raw id) and their index */
-    int nan, can, *ah, ahcap;
+    apress_doc *d;
+    int pass, ch, err, nfn;    /* nfn: the footnotes' numbers */
+    zent *z;
+    int nz, cover;             /* cover: 0 none, 1 page 0 drawn, 2 the frontmatter's cover_image */
     struct idk {
         const char *s;
         int ch;
     } *ids;                    /* XML ids given out, by chapter */
+    const char *lang, *title;
+    const apress_block **top;  /* the top-level blocks, their chapters (-1: left out) */
+    aent *an;                  /* anchors (the first of each raw id) and their index */
+    int *ah;
+    int nolink, nan;
+    int can, ahcap;
     int nids, idcap;
+    int nch;
+    int *topch, ntop;
+    const apress_block *cover_blk;
+    uint8_t *cover_data;
+    size_t cover_size;
+    int cover_jpeg, navspine;
     const char **chtitle;      /* each chapter's first heading (pass 1) */
     uint8_t *chsvg;            /* each chapter holds an svg element (pass 2) */
-    int *fnch, *fnfirst, nfn;  /* by footnote number: the chapter of its first reference, that reference written */
+    int *fnch, *fnfirst;       /* by footnote number: the chapter of its first reference, that reference written */
     const char **fnxid, **fnrxid;
     const apress_footnote **fnby;
     int *pend, npend;          /* the footnotes of the chapter, in the order first met */
-    int fig, eq, svgk, nsvg, nolink, depth, incols;
+    int fig, eq, svgk, nsvg, depth, incols;
     const void *last_aid;
     int *tocix, tocixcap;      /* headings -> contents entries (by the id's pointer) */
     int *imgno, nimgno, nimg;  /* d->images -> img001 ... */
-    zent *z;
-    int nz, cz;
+    int cz;
+    apress_epub_opts o;
+    apress_arena A;
+    char modified[24];
     uint8_t cps[8192];         /* the code points the book writes (BMP), and those of its code */
     uint8_t cpm[8192];
-    char modified[24];
-    const char *lang, *title;
 } ep;
 
 /* ---------------------------------------------------------------- ZIP (OCF 3.3) */
@@ -226,22 +223,13 @@ APRESS_COLD static void zadd(ep *e, const char *name, const uint8_t *p, size_t n
     e->nz++;
 }
 
-APRESS_COLD static void le(apress_buf *b, uint32_t v, int bytes) {
-    while (bytes-- > 0) apress_buf_byte(b, (int)(v & 255)), v >>= 8;
-}
-
-/* seconds since 1970 to a civil date and time, UTC (H. Hinnant's days_from_civil, backwards) */
-APRESS_COLD static void civil(int64_t t, int *v) {
-    int64_t days = t >= 0 ? t / 86400 : -((-t + 86399) / 86400), rem = t - days * 86400, z = days + 719468, era, doe, yoe, doy, mp;
-    era = (z >= 0 ? z : z - 146096) / 146097;
-    doe = z - era * 146097;
-    yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    mp = (5 * doy + 2) / 153;
-    v[2] = (int)(doy - (153 * mp + 2) / 5 + 1);
-    v[1] = (int)(mp < 10 ? mp + 3 : mp - 9);
-    v[0] = (int)(yoe + era * 400 + (v[1] <= 2));
-    v[3] = (int)(rem / 3600), v[4] = (int)(rem / 60 % 60), v[5] = (int)(rem % 60);
+/* fields little-endian: w[k] bytes of v[k] each (0: none) */
+APRESS_COLD static void le(apress_buf *b, const uint32_t *v, const char *w) {
+    for (; *w; w++, v++) {
+        uint32_t x = *v;
+        int n;
+        for (n = *w - '0'; n > 0; n--) apress_buf_byte(b, (int)(x & 255)), x >>= 8;
+    }
 }
 
 /* the container: local headers and data, the central directory, its end; every entry's time 2026-01-01 00:00 when when is 0 */
@@ -250,7 +238,7 @@ APRESS_COLD static int zfinish(ep *e, int64_t when, apress_buf *out) {
     size_t cd = 0, off;
     int i, v[6], pass;
     if (when) {
-        civil(when, v);
+        v[0] = (int)apress_civil(when, v + 1); /* year, month, day, hour, minute, second */
         if (v[0] >= 1980 && v[0] <= 2107) dt = (unsigned)(v[3] << 11 | v[4] << 5 | v[5] / 2), dd = (unsigned)((v[0] - 1980) << 9 | v[1] << 5 | v[2]);
     }
     for (pass = 0; pass < 2; pass++) { /* the local headers with their data, then the central directory */
@@ -258,32 +246,22 @@ APRESS_COLD static int zfinish(ep *e, int64_t when, apress_buf *out) {
         for (i = 0, off = 0; i < e->nz; i++) {
             zent *z = &e->z[i];
             size_t nl = strlen(z->name);
-            le(out, pass ? 0x02014B50u : 0x04034B50u, 4);
-            if (pass) le(out, 20, 2); /* made by: MS-DOS, 2.0 */
-            le(out, 20, 2);
-            le(out, i ? 0x0800 : 0, 2); /* UTF-8 names (the mimetype: no flag at all) */
-            le(out, (uint32_t)z->method, 2);
-            le(out, dt, 2);
-            le(out, dd, 2);
-            le(out, z->crc, 4);
-            le(out, (uint32_t)z->csize, 4);
-            le(out, (uint32_t)z->usize, 4);
-            le(out, (uint32_t)nl, 2);
-            le(out, 0, 2);
-            if (pass) le(out, 0, 6), le(out, 0, 4), le(out, (uint32_t)off, 4); /* comment, disk, attributes; the local header */
+            /* signature, made by (MS-DOS, 2.0: the central header's), version 2.0, UTF-8 names (the mimetype: no flag at all),
+             * method, time, date, CRC-32, sizes, the name's length, no extra field; comment, disk, attributes, the local header */
+            uint32_t f[17] = {0};
+            f[0] = pass ? 0x02014B50u : 0x04034B50u, f[1] = f[2] = 20, f[3] = i ? 0x0800 : 0, f[4] = (uint32_t)z->method, f[5] = dt, f[6] = dd;
+            f[7] = z->crc, f[8] = (uint32_t)z->csize, f[9] = (uint32_t)z->usize, f[10] = (uint32_t)nl, f[16] = (uint32_t)off;
+            le(out, f, pass ? "42222224442222244" : "402222244422");
             apress_buf_put(out, z->name, nl);
             if (!pass) apress_buf_put(out, z->data, z->csize);
             off += 30 + nl + z->csize;
         }
     }
-    off = out->n - cd;
-    le(out, 0x06054B50u, 4);
-    le(out, 0, 4);
-    le(out, (uint32_t)e->nz, 2);
-    le(out, (uint32_t)e->nz, 2);
-    le(out, (uint32_t)off, 4);
-    le(out, (uint32_t)cd, 4);
-    le(out, 0, 2);
+    {
+        uint32_t f[7] = {0}; /* the end: no disks, the entries twice, the directory's size and offset, no comment */
+        f[0] = 0x06054B50u, f[2] = f[3] = (uint32_t)e->nz, f[4] = (uint32_t)(out->n - cd), f[5] = (uint32_t)cd;
+        le(out, f, "4422442");
+    }
     return out->err || out->n > 0xFFFFFFF0u || e->nz > 0xFFFF ? -1 : 0;
 }
 
@@ -572,6 +550,13 @@ APRESS_COLD static void svg_name(apress_buf *b, const char *list, const char *s,
     apress_buf_put(b, s, (size_t)n);
 }
 
+/* </name> of an element of the drawing */
+APRESS_COLD static void svg_end(ep *e, const char *s, int n) {
+    BS(O, "</");
+    svg_name(O, SVG_TAGS, s, n);
+    apress_buf_byte(O, '>');
+}
+
 APRESS_COLD static int is_name(char c, int first) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == ':' || (!first && ((c >= '0' && c <= '9') || c == '-' || c == '.'));
 }
@@ -733,7 +718,7 @@ APRESS_COLD static void svg_raw(ep *e, const apress_block *b) {
             for (j = depth - 1; j >= 0 && !(st[j].n == nl && !memcmp(st[j].s, ns, (size_t)nl)); j--) {}
             while (j >= 0 && depth > j) { /* closes what is open above it too; a name not open (a stray </svg>) closes nothing */
                 depth--;
-                if (st[depth].out) BS(O, "</"), svg_name(O, SVG_TAGS, st[depth].s, st[depth].n), apress_buf_byte(O, '>');
+                if (st[depth].out) svg_end(e, st[depth].s, st[depth].n);
             }
             continue;
         }
@@ -750,7 +735,7 @@ APRESS_COLD static void svg_raw(ep *e, const apress_block *b) {
         svg_name(O, SVG_TAGS, ns, nl);
         for (i = 0; i < na; i++) {
             const char *v = av[i], *nm = an[i], *z = v;
-            int vl = avl[i], n2 = anl[i], col, dup = 0, ok = 0, zl = vl;
+            int vl = avl[i], n2 = anl[i], col, dup = 0, ok = 0, zl = vl, href;
             uint32_t c = 0;
             for (j = 0; j < i && !dup; j++) /* the same name in any case (viewbox and viewBox: one viewBox) */
                 for (dup = anl[j] == n2, q = 0; dup && q < n2; q++) dup = (an[j][q] | 32) == (nm[q] | 32);
@@ -758,7 +743,7 @@ APRESS_COLD static void svg_raw(ep *e, const apress_block *b) {
                 continue; /* twice, an event, style (below), a namespace (the root's) */
             if (memchr(nm, ':', (size_t)n2) && !(n2 == 10 && !memcmp(nm, "xlink:href", 10)) && !(n2 == 9 && !memcmp(nm, "xml:space", 9)))
                 continue; /* a prefix nothing declares */
-            if (((n2 == 4 && !memcmp(nm, "href", 4)) || (n2 == 10 && !memcmp(nm, "xlink:href", 10))) && (vl < 2 || v[0] != '#'))
+            if ((href = (n2 == 4 && !memcmp(nm, "href", 4)) || (n2 == 10 && !memcmp(nm, "xlink:href", 10))) && (vl < 2 || v[0] != '#'))
                 continue; /* only within the drawing */
             col = apress_word_index(" fill stroke stop-color color flood-color lighting-color ", nm, n2, 1) >= 0;
             for (q = 0; col && q + 4 <= vl && memcmp(v + q, "var(", 4); q++) {}
@@ -781,7 +766,7 @@ APRESS_COLD static void svg_raw(ep *e, const apress_block *b) {
                 if (col && zl > 2 && z[0] != '#' && apress_word_index(" none transparent currentcolor ", z, zl, 1) < 0 && memcmp(z, "url", 3) && memcmp(z, "rgb", 3))
                     c = apress_svg_color(e->d, z, zl, &ok);
                 if (ok) xf(O, "%c", c | 255);
-                else svg_value(e, k, v, vl, (n2 == 4 && !memcmp(nm, "href", 4)) || (n2 == 10 && !memcmp(nm, "xlink:href", 10)));
+                else svg_value(e, k, v, vl, href);
             }
             apress_buf_byte(O, '"');
         }
@@ -801,7 +786,7 @@ APRESS_COLD static void svg_raw(ep *e, const apress_block *b) {
         apress_buf_byte(O, '>');
     }
     while (depth > 0)
-        if (st[--depth].out) BS(O, "</"), svg_name(O, SVG_TAGS, st[depth].s, st[depth].n), apress_buf_byte(O, '>');
+        if (st[--depth].out) svg_end(e, st[depth].s, st[depth].n);
     BS(O, "</svg>");
 }
 
@@ -877,14 +862,12 @@ APRESS_COLD static void fnref(ep *e, int n) {
         rx = anchor(e, rawf(e, "fnref-%d", n));
         if (e->pass == 1) e->fnrxid[n] = rx;
     }
+    BS(O, e->nolink ? "<sup" : "<sup><a class=\"ap-fnref\" epub:type=\"noteref\"");
+    if (rx) xf(O, " id=\"%a\"", rx);
     if (e->nolink) {
-        BS(O, "<sup");
-        if (rx) xf(O, " id=\"%a\"", rx);
         xf(O, ">%d</sup>", n);
         return;
     }
-    BS(O, "<sup><a class=\"ap-fnref\" epub:type=\"noteref\"");
-    if (rx) xf(O, " id=\"%a\"", rx);
     if (e->pass == 2 && e->fnxid[n] && e->fnch[n] != e->ch) xf(O, " href=\"ch%D.xhtml#%a\"", e->fnch[n] + 1, e->fnxid[n]);
     else xf(O, " href=\"#%a\"", e->pass == 2 ? e->fnxid[n] : NULL);
     xf(O, ">%d</a></sup>", n);
@@ -894,10 +877,12 @@ APRESS_COLD static void inlines(ep *e, const apress_inline *in) {
     itag open[8], t[8];
     int no = 0, nt, c, k;
     e->last_aid = NULL;
-    for (; in && !O->err; in = in->next) {
-        nt = itags(e, in, t);
+    for (;; in = in->next) {
+        int more = in && !O->err; /* after the last: every tag closed */
+        nt = more ? itags(e, in, t) : 0;
         for (c = 0; c < no && c < nt && open[c].tag == t[c].tag && open[c].key == t[c].key && open[c].col == t[c].col; c++) {}
         while (no > c) no--, xf(O, "</%s>", open[no].tag == TG_A && open[no].span ? "span" : nth(TAGN, open[no].tag));
+        if (!more) break;
         for (k = c; k < nt; k++) tag_open(e, &t[k], in), open[no++] = t[k];
         switch (in->kind) {
         case IL_TEXT: case IL_CODE:
@@ -918,7 +903,6 @@ APRESS_COLD static void inlines(ep *e, const apress_inline *in) {
             break;
         }
     }
-    while (no > 0) no--, xf(O, "</%s>", open[no].tag == TG_A && open[no].span ? "span" : nth(TAGN, open[no].tag));
 }
 
 /* the footnotes first referenced in this chapter, at its end (and those their own text references) */
@@ -944,27 +928,6 @@ APRESS_COLD static void footnotes(ep *e) {
 
 static void blocks(ep *e, const apress_block *b);
 static void blk(ep *e, const apress_block *b);
-
-/* ::: name key=value ... title: as apress_flow.c reads them */
-APRESS_COLD static void div_args(const char *s, int len, dargs *a) {
-    const char *e = s ? s + len : NULL, *k, *eq, *v, *ve;
-    int key;
-    memset(a, 0, sizeof *a);
-    for (; s; s = ve < e ? ve + (*ve == '"') : e) {
-        while (s < e && *s == ' ') s++;
-        for (k = eq = s; eq < e && *eq != '=' && *eq != ' '; eq++) {}
-        if (eq >= e || *eq != '=' ||
-            (key = apress_word_index(" bg kicker kicker_color goal_bar head badge bar top border align dark icon header toc_tag toc_title ", k, (int)(eq - k), 1)) < 0)
-            break;
-        v = eq + 1 + (eq + 1 < e && eq[1] == '"');
-        for (ve = v; ve < e && *ve != (v > eq + 1 ? '"' : ' '); ve++) {}
-        a->v[key] = v;
-        a->n[key] = (int)(ve - v);
-    }
-    a->rest = s;
-    a->nrest = s ? (int)(e - s) : 0;
-    while (a->nrest > 0 && a->rest[a->nrest - 1] == ' ') a->nrest--;
-}
 
 /* " class=..": the writer's own classes, then the book's (copied as they are) */
 APRESS_COLD static void attrs(ep *e, const char *ap, const apress_block *b) {
@@ -1018,10 +981,10 @@ APRESS_COLD static int link_open(ep *e, const char *href) {
     return 1;
 }
 
-/* a container's content, inside its link when it has one */
-APRESS_COLD static void content(ep *e, const apress_block *b, const apress_block *kids) {
+/* a container's content (its children), inside its link when it has one */
+APRESS_COLD static void content(ep *e, const apress_block *b) {
     int lk = link_open(e, b->href);
-    blocks(e, kids);
+    blocks(e, b->child);
     if (lk) BS(O, "</a>"), e->nolink--;
 }
 
@@ -1186,26 +1149,16 @@ APRESS_COLD static void math_block(ep *e, const apress_block *b) {
     BS(O, "</div>\n");
 }
 
-/* a caption's own number ("图 1-1 ...", "Figure 3.2 ..."): its length, else 0 (as apress_flow.c reads it) */
-APRESS_COLD static int fig_label(const char *t, int n) {
-    int k = n >= 3 && !memcmp(t, "\xE5\x9B\xBE", 3) ? 3 : n >= 7 && !memcmp(t, "Figure ", 7) ? 7 : n >= 5 && !memcmp(t, "Fig. ", 5) ? 5 : 0;
-    if (!k) return 0;
-    while (k < n && t[k] == ' ') k++;
-    if (k >= n || t[k] < '0' || t[k] > '9') return 0;
-    while (k < n && t[k] != ' ' && !((unsigned char)t[k] & 0x80)) k++;
-    return k < 40 ? k : 0;
-}
-
 APRESS_COLD static void figure(ep *e, const apress_block *b) {
     char lab[64];
     const char *x, *text = b->text ? b->text : "", *r;
-    int num = ++e->fig, len = b->text ? b->len : 0, fl = fig_label(text, len);
+    int num = ++e->fig, len = b->text ? b->len : 0, fl = apress_fig_label(text, len);
     r = rawf(e, "fig-%d", num);
     open_el(e, "figure", "ap-figure", b, NULL);
     x = put_id(e, b->css_id ? b->css_id : r);
     if (e->pass == 1 && b->css_id) aadd(e, r, x);
     BS(O, ">\n");
-    content(e, b, b->child);
+    content(e, b);
     if (fl) snprintf(lab, sizeof lab, "%.*s", fl, text);
     else snprintf(lab, sizeof lab, e->d->lang && e->d->lang[0] == 'z' ? "%s %d" : "%s %d.", apress_label(e->d, LB_FIGURE), num);
     for (text += fl, len -= fl; len > 0 && *text == ' '; text++, len--) {}
@@ -1259,7 +1212,8 @@ APRESS_COLD static void container(ep *e, const apress_block *b) {
     dargs A;
     const char *tag = "div";
     memset(&st, 0, sizeof st);
-    div_args(b->text, b->len, &A);
+    apress_div_args(b->text, b->len, &A);
+    while (A.nrest > 0 && A.rest[A.nrest - 1] == ' ') A.nrest--; /* the title without its trailing spaces */
     switch (b->sub) {
     case DV_NOTE: case DV_TIP: case DV_IMPORTANT: case DV_WARNING: case DV_CAUTION:
         xf(O, "<aside class=\"ap-callout ap-%s", nth(KIND, b->sub));
@@ -1273,7 +1227,7 @@ APRESS_COLD static void container(ep *e, const apress_block *b) {
         if (A.nrest) xesc(O, A.rest, (size_t)A.nrest, 0);
         else xf(O, "%t", apress_label(d, LB_NOTE + b->sub));
         BS(O, "</p>\n");
-        content(e, b, b->child);
+        content(e, b);
         BS(O, "</aside>\n");
         return;
     case DV_CARD: case DV_OTHER: {
@@ -1299,7 +1253,7 @@ APRESS_COLD static void container(ep *e, const apress_block *b) {
             if (A.v[DA_BADGE]) BS(O, "<span class=\"ap-badge\">"), xesc(O, A.v[DA_BADGE], (size_t)A.n[DA_BADGE], 0), BS(O, "</span>");
             BS(O, nh ? "</div>\n" : "</p>\n");
         }
-        content(e, b, b->child);
+        content(e, b);
         BS(O, "</div>\n");
         return;
     }
@@ -1313,7 +1267,7 @@ APRESS_COLD static void container(ep *e, const apress_block *b) {
                 open_el(e, "div", "ap-col", c, c->css_id);
                 if (c->weight > 0 && (c->weight < 0.999f || c->weight > 1.001f)) xf(O, " style=\"flex-grow:%n\"", (double)c->weight);
                 BS(O, ">\n");
-                content(e, c, c->child);
+                content(e, c);
                 BS(O, "</div>\n");
             } else {
                 BS(O, "<div class=\"ap-col\">\n");
@@ -1364,13 +1318,13 @@ APRESS_COLD static void container(ep *e, const apress_block *b) {
             xesc(O, A.v[DA_KICKER], (size_t)A.n[DA_KICKER], 0);
             BS(O, "</p>\n");
         }
-        content(e, b, b->child);
+        content(e, b);
         BS(O, "</header>\n");
         return;
     case DV_GOAL: case DV_COL:
         open_el(e, "div", b->sub == DV_GOAL ? "ap-goal" : "ap-col", b, b->css_id);
         BS(O, ">\n");
-        content(e, b, b->child);
+        content(e, b);
         BS(O, "</div>\n");
         return;
     case DV_DIV:
@@ -1385,7 +1339,7 @@ APRESS_COLD static void container(ep *e, const apress_block *b) {
             e->nolink--;
         } else {
             BS(O, ">\n");
-            content(e, b, b->child);
+            content(e, b);
         }
         xf(O, "</%s>\n", tag);
         return;
@@ -1777,8 +1731,9 @@ APRESS_COLD static void fonts(ep *e, apress_buf *css) {
     const uint8_t *mono = e->cpm;
     for (i = 0; apress_css_face_at(e->d, i, &fam, &fl, &slot, &wmin, &wmax, &it) >= 0; i++)
         if (slot >= 0 && same_font(e->d, slot, 1)) mono = e->cps;
-    if ((k = font_file(e, 0, e->cps, files, &nfile, "body")) >= 0) xf(css, "@font-face{font-family:\"ap-body\";src:url(\"../fonts/f%d.ttf\") format(\"truetype\")}\n", k);
-    if ((k = font_file(e, 1, mono, files, &nfile, "mono")) >= 0) xf(css, "@font-face{font-family:\"ap-mono\";src:url(\"../fonts/f%d.ttf\") format(\"truetype\")}\n", k);
+    for (i = 0; i < 2; i++) /* slot 0 the body's font, slot 1 the monospace one */
+        if ((k = font_file(e, i, i ? mono : e->cps, files, &nfile, i ? "mono" : "body")) >= 0)
+            xf(css, "@font-face{font-family:\"ap-%s\";src:url(\"../fonts/f%d.ttf\") format(\"truetype\")}\n", i ? "mono" : "body", k);
     for (i = 0; apress_css_face_at(e->d, i, &fam, &fl, &slot, &wmin, &wmax, &it) >= 0; i++) { /* the sheets' own @font-face: their families */
         if (slot < 0 || !fam || fl <= 0 || (k = font_file(e, slot, e->cps, files, &nfile, "face")) < 0) continue;
         BS(css, "@font-face{font-family:\"");
@@ -1842,7 +1797,7 @@ APRESS_COLD int apress_build_epub(apress_doc *d, const apress_epub_opts *opts, u
     e->title = d->src.meta.title && d->src.meta.title[0] ? d->src.meta.title : "Untitled";
     e->lang = language(e);
     when = d->opt.timestamp ? d->opt.timestamp : d->opt.deterministic ? (int64_t)1767225600 : (int64_t)time(NULL); /* 2026-01-01T00:00:00Z */
-    civil(when, v);
+    v[0] = (int)apress_civil(when, v + 1); /* year, month, day, hour, minute, second */
     snprintf(e->modified, sizeof e->modified, "%04d-%02d-%02dT%02d:%02d:%02dZ", v[0], v[1], v[2], v[3], v[4], v[5]);
     /* the identifier: the caller's, the frontmatter's, else urn:acuens:press: and 16 hex digits of the title and the manuscript */
     s = e->o.identifier && e->o.identifier[0] ? e->o.identifier : d->src.meta.identifier;
@@ -1976,7 +1931,9 @@ APRESS_COLD int apress_build_epub(apress_doc *d, const apress_epub_opts *opts, u
             else if (im->rgba && !apress_png_encode(im->rgba, im->w, im->h, im->w * 4, k, &tmp) && !tmp.err) zadd(e, name, tmp.p, tmp.n, 0);
             else e->err = 1;
         }
-    /* the package document: its manifest (every file, nothing more), its spine */
+    /* the package document: its manifest (every file, nothing more), its spine (the cover, the contents with toc: true, the chapters) */
+    if (e->cover) BS(&sp, "<itemref idref=\"cover\" linear=\"yes\"/>\n");
+    if (e->navspine) BS(&sp, "<itemref idref=\"nav\"/>\n");
     for (i = -6, k = 0; i < e->nz; i++) {
         static const char FIX[] = "nav\0nav.xhtml\0application/xhtml+xml\0 properties=\"nav\"\0ncx\0toc.ncx\0application/x-dtbncx+xml\0\0css-book\0"
                                   "styles/book.css\0text/css\0\0css-author\0styles/author.css\0text/css\0\0css-fonts\0styles/fonts.css\0text/css\0\0cover\0"
@@ -1996,20 +1953,6 @@ APRESS_COLD int apress_build_epub(apress_doc *d, const apress_epub_opts *opts, u
                chap ? "application/xhtml+xml" : nm[6] == 'f' ? "font/ttf" : strstr(base, ".jpg") ? "image/jpeg" : "image/png",
                cov ? " properties=\"cover-image\"" : chap && e->chsvg[atoi(base + 2) - 1] ? " properties=\"svg\"" : "");
         }
-    }
-    if (e->navspine) { /* toc: true: the contents after the cover */
-        apress_buf t2 = sp;
-        memset(&sp, 0, sizeof sp);
-        BS(&sp, "<itemref idref=\"nav\"/>\n");
-        apress_buf_put(&sp, t2.p, t2.n);
-        apress_buf_free(&t2);
-    }
-    if (e->cover) {
-        apress_buf t2 = sp;
-        memset(&sp, 0, sizeof sp);
-        BS(&sp, "<itemref idref=\"cover\" linear=\"yes\"/>\n");
-        apress_buf_put(&sp, t2.p, t2.n);
-        apress_buf_free(&t2);
     }
     e->x.n = 0;
     xf(O, "%s<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"pub-id\" xml:lang=\"%a\">\n"
@@ -2168,45 +2111,48 @@ static uint32_t rd32(const uint8_t *p) { return rd16(p) | rd16(p + 2) << 16; }
 
 APRESS_COLD int apress_epub_check(const uint8_t *z, size_t n, char *why, size_t cap) {
     size_t at, cd, cn, i, lho, nl, csz, usz, data, used;
-    int count, k, method;
-    const char *w = "";
+    int count = 0, k = 0, method;
+    const char *w = "", *bad = NULL; /* bad: what is wrong, a format of the entry's name (nm) and of w */
     char nm[300];
     apress_buf o;
     memset(&o, 0, sizeof o);
     if (why && cap) why[0] = 0;
-#define BAD(...)                                             \
-    do {                                                     \
-        if (why && cap) snprintf(why, cap, __VA_ARGS__);     \
-        apress_buf_free(&o);                                 \
-        return -1;                                           \
+#define BAD(f)      \
+    do {            \
+        bad = f;    \
+        goto fail;  \
     } while (0)
     if (!z || n < 22 + 58) BAD("too short");
     for (at = n - 22; rd32(z + at) != 0x06054B50u; at--)
         if (at == 0 || n - at > 22 + 65535) BAD("no directory");
     count = (int)rd16(z + at + 10), cn = rd32(z + at + 12), cd = rd32(z + at + 16);
     if (cd > at || cn > at - cd) BAD("no directory");
-    for (k = 0, i = cd; k < count; k++, o.n = 0) {
+    for (i = cd; k < count; k++, o.n = 0) {
         uint32_t crc;
-        if (i + 46 > at || rd32(z + i) != 0x02014B50u) BAD("entry %d", k);
-        method = (int)rd16(z + i + 10), crc = rd32(z + i + 16), csz = rd32(z + i + 20), usz = rd32(z + i + 24), nl = rd16(z + i + 28), lho = rd32(z + i + 42);
-        if (i + 46 + nl > at || nl == 0 || nl >= sizeof nm) BAD("entry %d", k);
+        if (i + 46 > at || rd32(z + i) != 0x02014B50u || (nl = rd16(z + i + 28)) == 0 || i + 46 + nl > at || nl >= sizeof nm) {
+            snprintf(nm, sizeof nm, "entry %d", k);
+            BAD("%s");
+        }
+        method = (int)rd16(z + i + 10), crc = rd32(z + i + 16), csz = rd32(z + i + 20), usz = rd32(z + i + 24), lho = rd32(z + i + 42);
         memcpy(nm, z + i + 46, nl);
         nm[nl] = 0;
         i += 46 + nl + rd16(z + i + 30) + rd16(z + i + 32);
-        if (nm[0] == '/' || strstr(nm, "..") || strchr(nm, '\\') || strchr(nm, ':')) BAD("%s: its name", nm);
-        if (lho + 30 + nl > cd || rd32(z + lho) != 0x04034B50u || rd16(z + lho + 26) != nl || memcmp(z + lho + 30, nm, nl)) BAD("%s: its header", nm);
+        if (nm[0] == '/' || strstr(nm, "..") || strchr(nm, '\\') || strchr(nm, ':')) BAD("%s: its name");
+        if (lho + 30 + nl > cd || rd32(z + lho) != 0x04034B50u || rd16(z + lho + 26) != nl || memcmp(z + lho + 30, nm, nl)) BAD("%s: its header");
         data = lho + 30 + nl + rd16(z + lho + 28);
-        if (data > cd || csz > cd - data) BAD("%s: its data", nm);
+        if (data > cd || csz > cd - data) BAD("%s: its data");
         if (!k && (strcmp(nm, "mimetype") || method || usz != 20 || data != 38 || memcmp(z + 38, "application/epub+zip", 20)))
             BAD("no stored mimetype at 38");
         if (method == 0 && csz == usz) apress_buf_put(&o, z + data, csz);
-        else if (method != 8 || apress_inflate(z + data, csz, &o, usz, &used) || o.n != usz) BAD("%s: inflate", nm);
-        if (o.err || apress_crc32(0, o.p, o.n) != crc) BAD("%s: CRC-32", nm);
+        else if (method != 8 || apress_inflate(z + data, csz, &o, usz, &used) || o.n != usz) BAD("%s: inflate");
+        if (o.err || apress_crc32(0, o.p, o.n) != crc) BAD("%s: CRC-32");
         if (((nl > 4 && (!strcmp(nm + nl - 4, ".xml") || !strcmp(nm + nl - 4, ".opf") || !strcmp(nm + nl - 4, ".ncx"))) || (nl > 6 && !strcmp(nm + nl - 6, ".xhtml"))) &&
             xml_ok(o.p, o.n, &w))
-            BAD("%s: XML (%s)", nm, w);
+            BAD("%s: XML (%s)");
     }
 #undef BAD
+fail:
+    if (bad && why && cap) snprintf(why, cap, bad, nm, w);
     apress_buf_free(&o);
-    return count;
+    return bad ? -1 : count;
 }

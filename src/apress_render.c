@@ -332,22 +332,22 @@ typedef struct rast {
     int eo, alpha;              /* R7: even-odd for that coverage; a picture of its own (transparent at first, premultiplied) */
 } rast;
 
-typedef struct sctx {
+typedef struct sctx { /* (what the drawing reads most first: offsets of one byte) */
     apress_doc *d;
     const apress_sink *s;
     float scale;
     ptvec v;
     /* glyph outlines: font units to pixels */
     float gx, gy, gs, skew, px, py;
+    int nclip;                  /* the clips in force (clip) */
+    int ncap, ccap, cdepth;
+    struct capit *cap;
     float clip[16][4];          /* the clips in force, nested: each within the one before (pixels: x0 y0 x1 y1) */
-    int nclip;
     /* R7: shaped clips (round corners, a path). Our rasterizer: their coverage, a mask, the one before kept for each
      * level (mown: that level made one). A sink of others (a rectangle at most): what such a clip holds kept (cap), then
      * drawn apart through our rasterizer into a picture of its own */
     uint8_t *mstk[16], mown[16];
     apress_item unclip;
-    struct capit *cap;
-    int ncap, ccap, cdepth;
 } sctx;
 
 typedef struct capit {

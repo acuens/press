@@ -591,9 +591,10 @@ zlib head and Adler-32 trailer taken off (raw RFC 1951), or stored when that is 
 (pictures are stored at once); CRC-32 from `apress_crc32`, UTF-8 names (flag 0x0800), "made by"
 and "needed" 2.0. With `--deterministic` every entry's time is 2026-01-01 00:00 and
 `dcterms:modified` 2026-01-01T00:00:00Z (`SOURCE_DATE_EPOCH` gives its own); a civil date comes
-from the seconds without the C library. The entries are sorted into a fixed order before the
-archive is written: the mimetype, `META-INF/container.xml`, `OEBPS/content.opf`, `nav.xhtml`,
-`toc.ncx`, the sheets, the chapters, the pictures, the fonts.
+from the seconds without the C library (`apress_civil`, which the PDF's dates use too). The
+entries are sorted into a fixed order before the archive is written: the mimetype,
+`META-INF/container.xml`, `OEBPS/content.opf`, `nav.xhtml`, `toc.ncx`, the sheets, the
+chapters, the pictures, the fonts.
 
 **Chapters.** The top-level blocks are cut into chapters at a level-1 heading, a `::: section`,
 a `::: banner` and a page break, never leaving an empty chapter (a `::: style`, a page break and

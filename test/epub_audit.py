@@ -323,8 +323,8 @@ def cli_e2e(binary, samples, work):
         for k in ("schema", "version", "command", "format", "title", "chapters", "bytes", "parse_ms", "layout_ms", "epub_ms", "build_ms", "deterministic",
                   "warnings", "toc", "fonts", "images", "input", "output"):
             check(k in j, f"{name}: --json has {k}")
-        check(j["schema"] == "acuens-press/1" and j["version"] == "1.1.1" and j["command"] == "build" and j["format"] == "epub" and j["fonts"] == [] and
-              j["deterministic"] is True, f"{name}: --json: schema, version 1.1.1, format epub, no font embedded")
+        check(j["schema"] == "acuens-press/1" and j["version"] == "1.1.2" and j["command"] == "build" and j["format"] == "epub" and j["fonts"] == [] and
+              j["deterministic"] is True, f"{name}: --json: schema, version 1.1.2, format epub, no font embedded")
         data = open(out, "rb").read()
         check(j["bytes"] == len(data), f"{name}: --json bytes")
         r = audit_epub(out, deny)

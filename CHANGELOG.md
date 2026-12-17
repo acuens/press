@@ -2,6 +2,13 @@
 
 All notable user-facing changes to this project are documented here.
 
+## v1.1.2
+
+- **Size**: about 5 KB less code with no output changed (the fields read most first in the engine's large structures, the
+  EPUB writer's copies of the layout's helpers and of the PDF's date shared, its ZIP headers and checks written once): more
+  than the 4 KB page by which the Linux linker grows or shrinks a program (Ubuntu's Clang build of `acuens-press` was one
+  page over the 435,000 B gate). PDFs are 1.0.0's to the byte; an EPUB differs from 1.1.1's in its generator alone.
+
 ## v1.1.1
 
 - **EPUB**: the package's manifest no longer adds one to a null pointer for the `mimetype` entry, the one name without a

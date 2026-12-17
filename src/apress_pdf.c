@@ -81,17 +81,22 @@ typedef struct pshare {
     char *txt;
 } pshare;
 
-struct apress_pdf {
+struct apress_pdf { /* (what the writer uses most first: offsets of one byte) */
+    apress_buf cs;             /* the open page's content stream */
+    gstate g;
+    apress_buf out;
+    poutl *outl;
+    int npages;
+    float ph;
+    int noutl, path_open;
+    apress_buf path;
     apress_pdf_opts o;
     char *title, *author, *subject, *keywords, *creator, *lang;
-    apress_buf out;
     uint64_t *xref;            /* the offset of every object: past 4 GB too */
     int nobj, xcap;
-    apress_buf cs, path;
-    int page_open, path_open;
-    float ph;
+    int page_open;
     ppage *pages;
-    int npages, pcap;
+    int pcap;
     pfont *fonts;
     int nfonts, fcap;
     int *images;             /* object id of each image */
@@ -106,11 +111,10 @@ struct apress_pdf {
     float tc, ts;            /* the text's rotation: 1 - cos, sin (0, 0: upright) */
     plink *links;
     int nlinks, lcap;
-    poutl *outl;
-    int noutl, ocap, otop;   /* otop: the last top-level item (-1: none) */
+    int ocap, otop;          /* otop: the last top-level item (-1: none) */
     uint16_t gs[MAX_GS];     /* (fill alpha << 8) | stroke alpha */
     int ngs;
-    gstate g, gstack[GSTACK];
+    gstate gstack[GSTACK];
     int gdepth, gskip;
     int finished;
     char err[160];           /* fatal: the document is lost */
@@ -1642,9 +1646,8 @@ APRESS_COLD static int count_outline(apress_pdf *pdf, int id, int depth) {
     return o->count = total;
 }
 
-/* the date of a Unix time as PDF wants it: D:YYYYMMDDHHmmSSZ */
-APRESS_COLD static void pdf_date(char *out, int64_t t) {
-    int64_t days = t / 86400, rem = t % 86400, y, m, d, era, doe, yoe, doy, mp;
+APRESS_COLD int64_t apress_civil(int64_t t, int *mdhms) {
+    int64_t days = t / 86400, rem = t % 86400, m, era, doe, yoe, doy, mp;
     if (rem < 0) {
         rem += 86400;
         days--;
@@ -1653,14 +1656,20 @@ APRESS_COLD static void pdf_date(char *out, int64_t t) {
     era = (days >= 0 ? days : days - 146096) / 146097;
     doe = days - era * 146097;
     yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    y = yoe + era * 400;
     doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     mp = (5 * doy + 2) / 153;
-    d = doy - (153 * mp + 2) / 5 + 1;
     m = mp < 10 ? mp + 3 : mp - 9;
-    y += m <= 2;
+    mdhms[0] = (int)m, mdhms[1] = (int)(doy - (153 * mp + 2) / 5 + 1);
+    mdhms[2] = (int)(rem / 3600), mdhms[3] = (int)(rem / 60 % 60), mdhms[4] = (int)(rem % 60);
+    return yoe + era * 400 + (m <= 2);
+}
+
+/* the date of a Unix time as PDF wants it: D:YYYYMMDDHHmmSSZ */
+APRESS_COLD static void pdf_date(char *out, int64_t t) {
+    int v[5];
+    int64_t y = apress_civil(t, v);
     y = y < 0 ? 0 : y > 9999 ? 9999 : y;
-    snprintf(out, 32, "D:%04d%02d%02d%02d%02d%02dZ", (int)y, (int)m, (int)d, (int)(rem / 3600), (int)(rem / 60 % 60), (int)(rem % 60));
+    snprintf(out, 32, "D:%04d%02d%02d%02d%02d%02dZ", (int)y, v[0], v[1], v[2], v[3], v[4]);
 }
 
 /* the object of the page tree's j-th kid of level lv: a page (level 0) or a node */

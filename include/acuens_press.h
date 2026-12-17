@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define APRESS_VERSION "1.1.1"
+#define APRESS_VERSION "1.1.2"
 #define APRESS_SCHEMA "acuens-press/1"
 
 typedef struct apress_doc apress_doc;

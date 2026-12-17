@@ -63,6 +63,9 @@ uint8_t *apress_png_decode(const uint8_t *data, size_t n, int *w, int *h, size_t
 /* Size and components of a JPEG from its SOF marker; *adobe: an Adobe APP14 marker (CMYK
  * inverted). Returns 0 on success. */
 int apress_jpeg_info(const uint8_t *data, size_t n, int *w, int *h, int *comps, int *adobe);
+/* A Unix time in UTC (H. Hinnant's days_from_civil, backwards): its year, and its month, day, hour, minute and second in
+ * mdhms[0..4] (the PDF's dates, the EPUB's) */
+int64_t apress_civil(int64_t t, int *mdhms);
 
 /* ---------------------------------------------------------------- UTF-8 */
 

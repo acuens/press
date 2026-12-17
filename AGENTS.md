@@ -14,7 +14,10 @@ changing it? Read `skills/acuens-press/SKILL.md`.
 - **Size gates** (`build.sh` and `test/audit.py` agree; 1.1): `acuens-press` at most 415,000 B with
   GCC and 435,000 B with Clang, `acuens-press-studio` at most 535,000 B with GCC and 565,000 B
   with Clang, on Windows (MinGW), Linux and macOS. Every function `APRESS_COLD` (minimum size) but the few
-  hot ones; the Windows link (LTO, no unwind tables, lld's merged sections) is in `link_flags`.
+  hot ones; the Windows link (LTO, no unwind tables, lld's merged sections) is in `link_flags`. The
+  fields read most come first in the engine's large structures (`apress_doc`, `lctx`, `ep`, `apress_pdf`,
+  `sctx`): within 128 bytes an access takes a one-byte offset (1.1.2: 3.4 KB less code). On Linux the
+  linker aligns the code to 4 KB pages: a program grows or shrinks by whole pages.
 - **Zero warnings**: `-std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -ffp-contract=off`, GCC and
   Clang (the studio alone adds `-Wno-overlength-strings` for acuens/ui's 4.6 KB icon literal).
 - **Deterministic**: `--deterministic` gives the same PDF bytes on every run; on one machine

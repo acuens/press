@@ -556,43 +556,44 @@ typedef struct apress_combo {
 
 struct apress_doc {
     apress_arena A;
+    /* (first: what the engine reads most, at offsets of one byte: a smaller program) */
+    const apress_theme *th;    /* the theme in use: theme_store, or dark_store / code_store for a while */
+    struct apress_cssdb *css;  /* the style sheets (apress_css.c); NULL: none, the book as before */
+    apress_page *pages;
+    apress_frame *frames;
+    apress_image *images;
+    apress_toc_entry *toc;
+    apress_box **boxes;
+    float pw, ph, ml, mr, mt, mb, cw, ch, base;
+    int ntoc, nfonts, npages;
     apress_options opt;
     apress_source src;
     char *text;                /* the Markdown, owned */
     size_t text_len;
     const char *base_dir;
-    const apress_theme *th;    /* the theme in use: theme_store, or dark_store / code_store for a while */
     apress_theme theme_store;  /* the book's theme: a built-in one with the frontmatter's tokens */
     apress_theme code_store;   /* theme_store with the dark code colours (code_theme: dark) */
     apress_theme dark_store;   /* a dark card in a light book (::: card dark=true) */
     int toc_depth, toc_pill, heading_bar, table_solid, figure_frame, strong_mark, code_dark;
     int nosynth, compact, toc_tag; /* R4: font_synthesis: none; density: compact; toc_style: tag */
     int emoji_state;           /* the colour emoji font: 0 not looked for yet, 1 open, -1 none */
-    struct apress_cssdb *css;  /* the style sheets (apress_css.c); NULL: none, the book as before */
     const struct css_style *svg_cs; /* the ::: svg element's style while it is drawn: its custom properties, its colour */
     uint32_t mark_rgb;         /* strong_mark: #rrggbb (0: the accent) */
     const char *lang;          /* "zh" or "en": captions, labels */
-    float pw, ph, ml, mr, mt, mb, cw, ch, base;
     apress_font fonts[AP_MAX_FONTS];
-    int nfonts;
     apress_combo combo[AP_MAX_COMBO]; /* R7: the style sheets' font roles */
     int ncombo;
     int fallbacks_listed;
-    apress_box **boxes;
     int nboxes, cboxes;
-    apress_frame *frames;
     int nframes, cframes;
-    apress_page *pages;
-    int npages, cpages;
-    apress_toc_entry *toc;
-    int ntoc, ctoc;
+    int cpages;
+    int ctoc;
     int *toc_box;              /* the box of each entry's line in the printed contents, -1 */
     struct apress_pic *pics;   /* colour emoji pictures decoded for the sinks (arena) */
     void *rtmp;                /* R7: pictures of shaped clips given to a sink, kept to the next drawing (apress_render.c) */
     int *ahash, ahcap;         /* the anchors' index (resolve) */
     apress_anchor *anchors;
     int nanchors, canchors;
-    apress_image *images;
     int nimages, cimages;
     apress_box **fnbox;            /* footnote boxes, by number - 1 */
     int nfnbox;
@@ -613,6 +614,16 @@ int apress_image_load(apress_doc *d, const char *path, int line); /* index into 
 int apress_image_load_from(apress_doc *d, const char *path, const char *dir, size_t max, int line);
 const char *apress_label(apress_doc *d, int which); /* localized labels (apress_flow.c) */
 enum { LB_CONTENTS, LB_FIGURE, LB_NOTE, LB_TIP, LB_IMPORTANT, LB_WARNING, LB_CAUTION, LB_NOTES, LB_TABLE };
+/* a container's key=value words before its title ("value" quoted when it has spaces), as the layout and the EPUB read them */
+enum { DA_BG, DA_KICKER, DA_KICKERC, DA_GOAL, DA_HEAD, DA_BADGE, DA_BAR, DA_TOP, DA_BORDER, DA_ALIGN, DA_DARK, DA_ICON, DA_HEADER, DA_TOCTAG, DA_TOCTITLE,
+       DA_N };
+typedef struct dargs {
+    const char *v[DA_N], *rest; /* rest: the title after them */
+    int n[DA_N], nrest;
+} dargs;
+void apress_div_args(const char *s, int len, dargs *a);
+/* a caption's own number ("图 1-1 ...", "Figure 3.2 ..."): the length of the label, else 0 */
+int apress_fig_label(const char *t, int n);
 
 /* ---------------------------------------------------------------- the platform (apress_os.c) */
 
